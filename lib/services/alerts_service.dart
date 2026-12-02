@@ -51,6 +51,7 @@ class AlertsService {
 
   static const refreshTask = 'widget_refresh';
   static const _work = 'pollen_check_hourly';
+  static const backgroundEarly = Duration(hours: 1);
 
   static const _pollenChannel = AndroidNotificationChannel(
     'pollen',
@@ -279,8 +280,8 @@ class AlertsService {
       final app = await _backgroundState(prefs, client);
       if (!app.onboarded) return;
       final asked = app.place.cacheKey;
-      if (force || app.isStale) {
-        await refreshWidget(prefs, app, manual: force);
+      if (force || app.isStaleWithin(backgroundEarly)) {
+        await refreshWidget(prefs, app, manual: force, early: backgroundEarly);
         await prefs.reload();
         await app.load();
         if (app.place.cacheKey != asked || !app.onboarded) return;
@@ -292,7 +293,12 @@ class AlertsService {
     }
   }
 
-  static Future<void> refreshWidget(SharedPreferences prefs, AppState app, {bool manual = false}) async {
+  static Future<void> refreshWidget(
+    SharedPreferences prefs,
+    AppState app, {
+    bool manual = false,
+    Duration early = Duration.zero,
+  }) async {
     final asked = app.place.cacheKey;
     PollenSnapshot? shown = app.snapshot;
     void showEarly() {
@@ -304,7 +310,7 @@ class AlertsService {
 
     app.addListener(showEarly);
     try {
-      await app.refresh(manual: manual);
+      await app.refresh(manual: manual, early: early);
     } finally {
       app.removeListener(showEarly);
     }

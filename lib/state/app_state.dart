@@ -30,7 +30,8 @@ class AppState extends ChangeNotifier {
   static const kPlaces = 'places';
   static const kFollowLocation = 'follow_location';
   static const kFollowFixAt = 'follow_fix_at';
-  static const _kCache = 'cache';
+  static const _kLegacyCache = 'cache';
+  static const _kCachePrefix = 'cache:';
   static const _kIspraPause = 'ispra_paused_until';
 
   static const backupKeys = [
@@ -50,6 +51,9 @@ class AppState extends ChangeNotifier {
   static const followTimeout = Duration(seconds: 20);
 
   static const freshFor = Duration(hours: 6);
+  static const followEvery = Duration(minutes: 15);
+
+  static String cacheKeyOf(Place p) => '$_kCachePrefix${p.cacheKey}';
 
   Place place = Place.lecce;
   List<Place> saved = const [];
@@ -118,11 +122,13 @@ class AppState extends ChangeNotifier {
   bool get followOld =>
       followLocation && (followFixAt == null || clock.now().difference(followFixAt!) > Place.followOldAfter);
 
-  bool get isStale {
+  bool get isStale => isStaleWithin(Duration.zero);
+
+  bool isStaleWithin(Duration early) {
     if (snapshot == null || estimatesOnly) return true;
-    final now = DateTime.now();
+    final now = clock.now();
     final at = snapshot!.fetchedAt;
-    return now.difference(at) > freshFor || !now.isSameDay(at);
+    return now.difference(at) > freshFor - early || !now.isSameDay(at);
   }
 
   // --- Caricamento e dati ---
@@ -163,12 +169,35 @@ class AppState extends ChangeNotifier {
     alerts = a == null
         ? const AlertSettings()
         : read(() => AlertSettings.fromJson(jsonDecode(a) as Map<String, dynamic>), const AlertSettings());
+    await _migrateCache();
     snapshot = await _fromCache();
     notifyListeners();
   }
 
+  // --- Cache per luogo ---
+  Future<void> _migrateCache() async {
+    final legacy = _prefs.getString(_kLegacyCache);
+    if (legacy == null) return;
+    try {
+      final key = cacheKeyOf(RawPollenData.decode(legacy).place);
+      if (!_prefs.containsKey(key)) await _prefs.setString(key, legacy);
+    } on Object {
+      debugPrint('Cache del formato precedente illeggibile');
+    }
+    await _prefs.remove(_kLegacyCache);
+  }
+
+  Future<void> _pruneCache() async {
+    final keep = {
+      for (final p in [place, ...saved]) cacheKeyOf(p),
+    };
+    for (final k in _prefs.getKeys().where((k) => k.startsWith(_kCachePrefix) && !keep.contains(k)).toList()) {
+      await _prefs.remove(k);
+    }
+  }
+
   RawPollenData? _cachedRaw() {
-    final cached = _prefs.getString(_kCache);
+    final cached = _prefs.getString(cacheKeyOf(place));
     if (cached == null) return null;
     try {
       final raw = RawPollenData.decode(cached);
@@ -183,7 +212,7 @@ class AppState extends ChangeNotifier {
       final raw = _cachedRaw();
       return raw == null ? null : _repo.build(raw);
     } on Object {
-      await _prefs.remove(_kCache);
+      await _prefs.remove(cacheKeyOf(place));
       return null;
     }
   }
@@ -206,14 +235,14 @@ class AppState extends ChangeNotifier {
     await setPlace(p);
   }
 
-  Future<void> refresh({bool manual = false}) {
+  Future<void> refresh({bool manual = false, Duration early = Duration.zero}) {
     final key = place.cacheKey;
-    return _inflight[key] ??= _refresh(manual: manual).whenComplete(() {
+    return _inflight[key] ??= _refresh(manual: manual, early: early).whenComplete(() {
       _inflight.remove(key);
     });
   }
 
-  Future<void> _refresh({required bool manual}) async {
+  Future<void> _refresh({required bool manual, required Duration early}) async {
     _running++;
     error = null;
     notifyListeners();
@@ -227,23 +256,31 @@ class AppState extends ChangeNotifier {
     Future<void> show(RawPollenData raw) async {
       snapshot = _repo.build(raw);
       notifyListeners();
-      await _prefs.setString(_kCache, raw.encode());
+      await _prefs.setString(cacheKeyOf(asked), raw.encode());
     }
 
+    final cached = _cachedRaw();
+    final paused = _prefs.getInt(_kIspraPause);
+    _repo.ispraPausedUntil ??= paused == null ? null : DateTime.fromMillisecondsSinceEpoch(paused);
+    ({List<StationCsv> measures, DateTime? at})? arrived;
+    final measures = _repo
+        .fetchMeasures(asked, _repo.currentTime, cached: cached, force: manual, early: early)
+        .then((m) => arrived = m);
     try {
       final forecast = await _repo.fetchForecast(asked);
       if (await stillAsked()) {
-        final cached = _cachedRaw();
-        await show(forecast.withMeasures(cached?.measures ?? const [], at: cached?.measuresAt));
-        final paused = _prefs.getInt(_kIspraPause);
-        _repo.ispraPausedUntil ??= paused == null ? null : DateTime.fromMillisecondsSinceEpoch(paused);
-        final m = await _repo.fetchMeasures(asked, forecast.fetchedAt, cached: cached, force: manual);
+        final firstForecast = arrived == null;
+        if (firstForecast) await show(forecast.withMeasures(cached?.measures ?? const [], at: cached?.measuresAt));
+        final m = await measures;
         final until = _repo.ispraPausedUntil;
         await (until == null ? _prefs.remove(_kIspraPause) : _prefs.setInt(_kIspraPause, until.millisecondsSinceEpoch));
         final changed = m.at != cached?.measuresAt || !identical(m.measures, cached?.measures ?? const <StationCsv>[]);
-        if (changed && await stillAsked()) await show(forecast.withMeasures(m.measures, at: m.at));
+        if ((changed || !firstForecast) && await stillAsked()) await show(forecast.withMeasures(m.measures, at: m.at));
+      } else {
+        measures.ignore();
       }
     } on Object {
+      measures.ignore();
       if (place.cacheKey == asked.cacheKey) {
         final cached = await _fromCache();
         if (cached == null && (snapshot == null || estimatesOnly)) {
@@ -283,10 +320,11 @@ class AppState extends ChangeNotifier {
     }
     await _prefs.setString(kPlace, jsonEncode(p.toJson()));
     if (same) return notifyListeners();
-    snapshot = null;
-    await _prefs.remove(_kCache);
+    error = null;
+    snapshot = await _fromCache();
+    await _pruneCache();
     notifyListeners();
-    await refresh();
+    if (isStale) await refresh();
   }
 
   Future<void> rename(Place p) async {
@@ -302,6 +340,7 @@ class AppState extends ChangeNotifier {
     saved = saved.where((s) => s.cacheKey != p.cacheKey).toList();
     notifyListeners();
     await _savePlaces();
+    await _pruneCache();
   }
 
   Future<void> _savePlaces() => _prefs.setString(kPlaces, jsonEncode([for (final s in saved) s.toJson()]));
@@ -366,6 +405,8 @@ class AppState extends ChangeNotifier {
   Future<void> relocate({bool ask = false}) async {
     final (l, d) = (locate, describe);
     if (l == null || d == null) return;
+    final fix = followFixAt;
+    if (!ask && followError == null && fix != null && clock.now().difference(fix) < followEvery) return;
     if (ask) await _following;
     await follow(() => l(ask: ask), (lat, lon) => d(lat, lon, (p) => unawaited(rename(p))));
   }

@@ -56,6 +56,16 @@ void main() {
     expect(par.series.map((d) => d.value), [8, 14, 10, 13, 48, 73]);
   });
 
+  test('CSV ISPRA salvato con le sole colonne usate, stesse misure', () async {
+    final m = await repository(DateTime(2026, 9, 25, 10)).fetchMeasures(bologna, DateTime(2026, 9, 25, 10));
+    final csv = m.measures.single.csv;
+    expect(csv.split('\n').first, 'PART_ID,REMA_CONCENTRATION,REMA_DATE');
+    expect(csv.split('\n')[1], '1352,5,2026-09-15');
+    String rows(String s) => [for (final x in PollnetClient.parseCsv(s)) '${x.partId} ${x.date} ${x.value}'].join(';');
+    expect(rows(csv), rows(fixture('pollnet_bologna.csv')));
+    expect(csv.length, lessThan(fixture('pollnet_bologna.csv').length ~/ 3));
+  });
+
   test('nuovi allergeni ISPRA: misura se presente, altrimenti stima', () async {
     final repo = repository(DateTime(2026, 9, 25, 10));
     final snap = repo.build(await repo.fetch(bologna));

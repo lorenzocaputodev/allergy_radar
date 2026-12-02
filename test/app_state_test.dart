@@ -56,9 +56,28 @@ class _StuckIspraRepository extends PollenRepository {
     DateTime now, {
     RawPollenData? cached,
     bool force = false,
+    Duration early = Duration.zero,
   }) async {
     await gate.future;
-    return super.fetchMeasures(place, now, cached: cached, force: force);
+    return super.fetchMeasures(place, now, cached: cached, force: force, early: early);
+  }
+}
+
+class _ParallelRepository extends _SlowRepository {
+  _ParallelRepository(super.now);
+
+  bool measuring = false;
+
+  @override
+  Future<({List<StationCsv> measures, DateTime? at})> fetchMeasures(
+    Place place,
+    DateTime now, {
+    RawPollenData? cached,
+    bool force = false,
+    Duration early = Duration.zero,
+  }) {
+    measuring = true;
+    return super.fetchMeasures(place, now, cached: cached, force: force, early: early);
   }
 }
 
@@ -86,7 +105,57 @@ void main() {
     await state.load();
     await state.refresh();
     expect(state.snapshot!.statuses.values.any((s) => s.kind == DataKind.measured), isTrue);
-    expect(RawPollenData.decode(prefs.getString('cache')!).measures, isNotEmpty);
+    expect(RawPollenData.decode(prefs.getString(AppState.cacheKeyOf(bologna))!).measures, isNotEmpty);
+  });
+
+  test('le misure ISPRA partono insieme alla previsione, senza aspettarla', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true, 'place': jsonEncode(bologna.toJson())});
+    final repo = _ParallelRepository(DateTime(2026, 9, 25, 10));
+    final state = AppState(repo, await SharedPreferences.getInstance());
+    await state.load();
+
+    final done = state.refresh();
+    await pumpEventQueue();
+    expect(repo.measuring, isTrue, reason: 'la previsione è ancora ferma');
+    repo.gate.complete();
+    await done;
+    expect(state.snapshot![Allergens.parietaria.id]!.kind, DataKind.measured);
+  });
+
+  test('dati vecchi con margine: il background li riscarica un\'ora prima, misure comprese', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true, 'place': jsonEncode(bologna.toJson())});
+    final prefs = await SharedPreferences.getInstance();
+    final first = AppState(repository(DateTime(2026, 9, 25, 10)), prefs);
+    await first.load();
+    await first.refresh();
+
+    await withClock(Clock.fixed(DateTime(2026, 9, 25, 15, 30)), () async {
+      final log = <Uri>[];
+      final later = AppState(repository(DateTime(2026, 9, 25, 15, 30), log: log), prefs);
+      await later.load();
+      expect(later.isStale, isFalse);
+      expect(later.isStaleWithin(const Duration(hours: 1)), isTrue);
+      await later.refresh(early: const Duration(hours: 1));
+      expect(log.where((u) => u.host == 'sdi.isprambiente.it'), isNotEmpty);
+    });
+    await withClock(Clock.fixed(DateTime(2026, 9, 25, 14, 30)), () async {
+      expect(first.isStaleWithin(const Duration(hours: 1)), isFalse);
+    });
+  });
+
+  test('legacy: la cache unica di prima diventa la cache del suo luogo', () async {
+    final raw = await repository(DateTime(2026, 9, 25, 10)).fetch(bologna);
+    SharedPreferences.setMockInitialValues({
+      'onboarded': true,
+      'place': jsonEncode(bologna.toJson()),
+      'cache': raw.encode(),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final state = AppState(repository(DateTime(2026, 9, 25, 10)), prefs);
+    await state.load();
+    expect(state.snapshot!.fetchedAt, DateTime(2026, 9, 25, 10));
+    expect(prefs.containsKey('cache'), isFalse);
+    expect(prefs.getString(AppState.cacheKeyOf(bologna)), isNotNull);
   });
 
   test('la pausa di ISPRA resta salvata per il lavoro in background', () async {
@@ -412,6 +481,77 @@ void main() {
       await again.load();
       expect(again.saved.map((p) => p.name), ['D di nuovo', 'E', 'C', 'B']);
       expect(AppState.backupKeys, containsAll([AppState.kPlaces, AppState.kFollowLocation]));
+    });
+
+    test('tornare a un luogo salvato con dati freschi li mostra dalla cache, senza riscaricare', () async {
+      await withClock(Clock.fixed(DateTime(2026, 9, 30, 10, 5)), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final prefs = await SharedPreferences.getInstance();
+        final log = <Uri>[];
+        final state = AppState(repository(DateTime(2026, 9, 30, 10), log: log), prefs);
+        await state.load();
+        await state.setPlace(Place.lecce);
+        await state.setPlace(bologna);
+        expect(state.snapshot!.place.name, 'Bologna');
+
+        log.clear();
+        await state.setPlace(Place.lecce);
+        expect(log, isEmpty);
+        expect(state.snapshot!.place.cacheKey, Place.lecce.cacheKey);
+        expect(state.snapshot!.fetchedAt, DateTime(2026, 9, 30, 10));
+        expect(prefs.getString(AppState.cacheKeyOf(bologna)), isNotNull);
+
+        await state.forget(bologna);
+        expect(prefs.containsKey(AppState.cacheKeyOf(bologna)), isFalse);
+        expect(prefs.getString(AppState.cacheKeyOf(Place.lecce)), isNotNull);
+      });
+    });
+
+    test('dati di un luogo salvato ormai vecchi: si vedono subito e si riscaricano', () async {
+      SharedPreferences.setMockInitialValues({'onboarded': true});
+      final prefs = await SharedPreferences.getInstance();
+      final state = AppState(repository(DateTime(2026, 9, 29, 10)), prefs);
+      await state.load();
+      await state.setPlace(Place.lecce);
+      await state.setPlace(bologna);
+
+      final later = AppState(repository(DateTime(2026, 9, 30, 10)), prefs);
+      await later.load();
+      final seen = <DateTime>{};
+      later.addListener(() {
+        if (later.snapshot case final s? when s.place.cacheKey == Place.lecce.cacheKey) seen.add(s.fetchedAt);
+      });
+      await later.setPlace(Place.lecce);
+      expect(seen, orderedEquals([DateTime(2026, 9, 29, 10), DateTime(2026, 9, 30, 10)]));
+    });
+
+    test('ritorno nell’app: la posizione letta da meno di 15 minuti non si rilegge', () async {
+      var now = DateTime(2026, 11, 23, 14, 30);
+      await withClock(Clock(() => now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final asked = <bool>[];
+        final state = AppState(
+          repository(DateTime(2026, 9, 30, 10)),
+          await SharedPreferences.getInstance(),
+          locate: ({bool ask = false}) async {
+            asked.add(ask);
+            return (lat: 40.35, lon: 18.17);
+          },
+          describe: (la, lo, renamed) async => at('Qui', la),
+        );
+        await state.load();
+        await state.startFollowing(at('Qui', 40.35));
+
+        now = DateTime(2026, 11, 23, 14, 40);
+        await state.relocate();
+        expect(asked, isEmpty);
+        await state.relocate(ask: true);
+        expect(asked, [true], reason: '«Riprova» legge sempre');
+
+        now = DateTime(2026, 11, 23, 15);
+        await state.relocate();
+        expect(asked, [true, false]);
+      });
     });
 
     test('seguire la posizione: cambia luogo solo oltre 5 km e non riempie i luoghi salvati', () async {

@@ -95,6 +95,8 @@ class PollenRepository {
 
   DateTime? ispraPausedUntil;
 
+  DateTime get currentTime => _now();
+
   Future<RawPollenData> fetchForecast(Place place) async {
     final now = _now();
     final (om, weather) = await (openMeteo.fetchForecast(place), _weather(place)).wait;
@@ -114,10 +116,11 @@ class PollenRepository {
     DateTime now, {
     RawPollenData? cached,
     bool force = false,
+    Duration early = Duration.zero,
   }) async {
     final kept = cached?.measures ?? const <StationCsv>[];
     final keptAt = cached?.measuresAt;
-    if (!force && keptAt != null && now.difference(keptAt).abs() < measuresFreshFor) {
+    if (!force && keptAt != null && now.difference(keptAt).abs() < measuresFreshFor - early) {
       return (measures: kept, at: keptAt);
     }
     final near = stations.near(place).take(3).toList();
@@ -131,7 +134,7 @@ class PollenRepository {
         final ok = PollnetClient.parseCsv(body)
             .any((m) => m.value != null && now.daysSince(m.date) <= maxMeasureAgeDays);
         answered++;
-        return ok ? StationCsv(near.station.id, near.km, body) : null;
+        return ok ? StationCsv(near.station.id, near.km, PollnetClient.compactCsv(body)) : null;
       } on Exception {
         return kept.where((m) => m.stationId == near.station.id).firstOrNull;
       }

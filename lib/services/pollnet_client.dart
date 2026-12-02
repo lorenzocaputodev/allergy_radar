@@ -50,6 +50,22 @@ class PollnetClient {
     return out;
   }
 
+  static const _kept = ['PART_ID', 'REMA_CONCENTRATION', 'REMA_DATE'];
+
+  static String compactCsv(String csv) {
+    final lines = csv.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return csv;
+    final header = splitCsvLine(lines.first);
+    final cols = [for (final k in _kept) header.indexOf(k)];
+    if (cols.any((i) => i < 0)) return csv;
+    final last = cols.reduce((a, b) => a > b ? a : b);
+    return [
+      _kept.join(','),
+      for (final line in lines.skip(1))
+        if (splitCsvLine(line) case final f when f.length > last) [for (final i in cols) f[i]].join(','),
+    ].join('\n');
+  }
+
   static List<String> splitCsvLine(String line) {
     final out = <String>[];
     final buf = StringBuffer();
