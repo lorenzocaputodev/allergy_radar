@@ -554,6 +554,98 @@ void main() {
       });
     });
 
+    test(
+      'aggiornare: in automatico salta posizione recente e dati freschi, a mano rilegge e riscarica tutto',
+      () async {
+        var now = DateTime(2026, 11, 23, 14, 30);
+        await withClock(Clock(() => now), () async {
+          SharedPreferences.setMockInitialValues({'onboarded': true});
+          final asked = <bool>[];
+          final log = <Uri>[];
+          final state = AppState(
+            repository(DateTime(2026, 11, 23, 14, 30), log: log),
+            await SharedPreferences.getInstance(),
+            locate: ({bool ask = false}) async {
+              asked.add(ask);
+              return (lat: 40.35, lon: 18.17);
+            },
+            describe: (la, lo, renamed) async => at('Qui', la),
+          );
+          await state.load();
+          await state.startFollowing(at('Qui', 40.35));
+          expect(state.hasData, isTrue);
+
+          now = DateTime(2026, 11, 23, 14, 40);
+          log.clear();
+          await state.update();
+          expect(asked, isEmpty);
+          expect(log, isEmpty);
+
+          await state.update(manual: true);
+          expect(asked, [
+            false,
+          ], reason: 'a mano la posizione si rilegge anche entro 15 minuti, senza chiedere permessi');
+          expect(state.followFixAt, now);
+          expect(log.where((u) => u.host == 'air-quality-api.open-meteo.com'), hasLength(1));
+          expect(log.where((u) => u.host == 'sdi.isprambiente.it'), isNotEmpty, reason: 'a mano anche le misure');
+        });
+      },
+    );
+
+    test('aggiornare a mano dopo uno spostamento: la previsione si scarica una volta, per il luogo nuovo', () async {
+      final now = DateTime(2026, 11, 23, 14, 30);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        var lat = 40.35;
+        final log = <Uri>[];
+        final state = AppState(
+          repository(now, log: log),
+          await SharedPreferences.getInstance(),
+          locate: ({bool ask = false}) async => (lat: lat, lon: 18.17),
+          describe: (la, lo, renamed) async => at('Altrove', la),
+        );
+        await state.load();
+        await state.startFollowing(at('Qui', 40.35));
+
+        lat = 40.6;
+        log.clear();
+        await state.update(manual: true);
+        expect(state.place.name, 'Altrove');
+        final forecasts = log.where((u) => u.host == 'air-quality-api.open-meteo.com').toList();
+        expect(forecasts, hasLength(1));
+        expect(forecasts.single.queryParameters['latitude'], '40.60');
+      });
+    });
+
+    test('aggiornare senza dati: prima i dati del luogo salvato, poi la posizione', () async {
+      SharedPreferences.setMockInitialValues({'onboarded': true, 'follow_location': true});
+      final order = <String>[];
+      final state = AppState(
+        repository(DateTime(2026, 9, 30, 10)),
+        await SharedPreferences.getInstance(),
+        locate: ({bool ask = false}) async {
+          order.add('posizione');
+          return (lat: 40.35, lon: 18.17);
+        },
+        describe: (la, lo, renamed) async => at('Qui', la),
+      );
+      await state.load();
+      state.addListener(() {
+        if (state.hasData && !order.contains('dati')) order.add('dati');
+      });
+      await state.update();
+      expect(order, ['dati', 'posizione']);
+    });
+
+    test('aggiornare prima dell’onboarding non fa nulla', () async {
+      SharedPreferences.setMockInitialValues({});
+      final log = <Uri>[];
+      final state = AppState(repository(DateTime(2026, 9, 30, 10), log: log), await SharedPreferences.getInstance());
+      await state.load();
+      await state.update(manual: true);
+      expect(log, isEmpty);
+    });
+
     test('seguire la posizione: cambia luogo solo oltre 5 km e non riempie i luoghi salvati', () async {
       final state = await fresh();
       await state.startFollowing(at('Qui', 40.35));

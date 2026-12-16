@@ -235,6 +235,16 @@ class AppState extends ChangeNotifier {
     await setPlace(p);
   }
 
+  Future<void> update({bool manual = false, Duration early = Duration.zero}) async {
+    if (!onboarded) return;
+    final placeFirst = followLocation && hasData;
+    final from = place.cacheKey;
+    if (placeFirst) await relocate(force: manual);
+    final moved = place.cacheKey != from;
+    if ((manual && !moved) || isStaleWithin(early)) await refresh(manual: manual && !moved, early: early);
+    if (followLocation && !placeFirst) await relocate(force: manual);
+  }
+
   Future<void> refresh({bool manual = false, Duration early = Duration.zero}) {
     final key = place.cacheKey;
     return _inflight[key] ??= _refresh(manual: manual, early: early).whenComplete(() {
@@ -402,11 +412,11 @@ class AppState extends ChangeNotifier {
     if (here != null && followLocation) await setPlace(here, following: true);
   }
 
-  Future<void> relocate({bool ask = false}) async {
+  Future<void> relocate({bool ask = false, bool force = false}) async {
     final (l, d) = (locate, describe);
     if (l == null || d == null) return;
     final fix = followFixAt;
-    if (!ask && followError == null && fix != null && clock.now().difference(fix) < followEvery) return;
+    if (!ask && !force && followError == null && fix != null && clock.now().difference(fix) < followEvery) return;
     if (ask) await _following;
     await follow(() => l(ask: ask), (lat, lon) => d(lat, lon, (p) => unawaited(rename(p))));
   }

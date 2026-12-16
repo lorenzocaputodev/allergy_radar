@@ -44,7 +44,7 @@ class TodayScreen extends StatelessWidget {
             .push(MaterialPageRoute<void>(builder: (_) => AllergenDetailScreen(allergenId: st.allergen.id)));
 
     return RefreshIndicator(
-      onRefresh: () => s.refresh(manual: true),
+      onRefresh: () => s.update(manual: true),
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -125,7 +125,7 @@ class TodayScreen extends StatelessWidget {
                 ],
               ),
             ),
-          if (s.error != null) _Banner(message: s.error!, onRetry: () => s.refresh(manual: true)),
+          if (s.error != null) _Banner(message: s.error!, onRetry: () => s.update(manual: true)),
           if (update != null) UpdateCard(version: update),
           if (snap == null && s.loading)
             const _Skeleton()
@@ -134,7 +134,7 @@ class TodayScreen extends StatelessWidget {
               padding: const EdgeInsets.all(32),
               child: Center(
                 child: FilledButton.icon(
-                  onPressed: () => s.refresh(manual: true),
+                  onPressed: () => s.update(manual: true),
                   icon: const Icon(Icons.refresh),
                   label: const Text('Riprova'),
                 ),
@@ -285,7 +285,7 @@ class _HeroState extends State<_Hero> {
     final next = DateTime(now.year, now.month, now.day, now.hour + 1);
     _tick = Timer(next.difference(now), () {
       if (!mounted) return;
-      if (widget.state.onboarded && widget.state.isStale) unawaited(widget.state.refresh());
+      unawaited(widget.state.update());
       setState(() {});
       _arm();
     });
