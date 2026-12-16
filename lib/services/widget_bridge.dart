@@ -19,6 +19,12 @@ class WidgetBridge {
 
   static String _source(DataKind? kind) => kind == null || kind == DataKind.forecast ? '' : kind.label.toLowerCase();
 
+  static String problem(AppState app) {
+    if (app.error != null) return 'non aggiornato';
+    if (app.followLocation && app.followError != null) return 'posizione non letta';
+    return '';
+  }
+
   static String? encode(AppState app) {
     final snap = app.snapshot;
     if (snap == null) return null;
@@ -26,6 +32,7 @@ class WidgetBridge {
     return jsonEncode({
       'place': app.followOld ? '${app.place.name} · posizione vecchia' : app.place.name,
       'updated': snap.estimated ? '' : snap.fetchedAt.toIso8601String(),
+      'problem': problem(app),
       'level': app.dayLevel.index,
       'levelLabel': app.dayLevel.label,
       'source': _source(app.dayLevelSource),

@@ -104,7 +104,8 @@ class AllergyWidgetProvider : AppWidgetProvider() {
             } else {
                 val level = data.optInt("level").coerceIn(0, 4)
                 views.setTextViewText(R.id.widget_place, data.optString("place"))
-                views.setTextViewText(R.id.widget_updated, updatedAt(context, data.optString("updated")))
+                val updated = listOf(data.optString("problem"), updatedAt(context, data.optString("updated")))
+                views.setTextViewText(R.id.widget_updated, updated.filter { it.isNotEmpty() }.joinToString(" · "))
                 views.setTextViewText(R.id.widget_level, headline(data, muted))
                 views.setTextColor(R.id.widget_level, text[level])
                 views.setViewVisibility(R.id.widget_bar, View.VISIBLE)

@@ -358,6 +358,51 @@ void main() {
     await state.load();
     await state.refresh();
     expect(WidgetBridge.encode(state), contains('"updated":""'));
+    expect(WidgetBridge.problem(state), 'non aggiornato');
+  });
+
+  test('widget: dice se l’ultimo aggiornamento o la posizione non sono riusciti', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final prefs = await SharedPreferences.getInstance();
+    var down = false;
+    var where = () async => (lat: 40.35, lon: 18.17);
+    final client = MockClient(
+      (req) async => down
+          ? http.Response('errore', 503)
+          : http.Response.fromStream(await fakeHttp().send(http.Request(req.method, req.url))),
+    );
+    final state = AppState(
+      PollenRepository(
+        openMeteo: OpenMeteoClient(client),
+        pollnet: PollnetClient(client),
+        stations: stationDirectory(),
+        clock: () => DateTime(2026, 9, 30, 10),
+      ),
+      prefs,
+      locate: ({bool ask = false}) => where(),
+      describe: (la, lo, renamed) async => Place(name: 'Qui', lat: la, lon: lo),
+    );
+    await state.load();
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), '');
+
+    down = true;
+    await state.update(manual: true);
+    expect(jsonDecode(WidgetBridge.encode(state)!)['problem'], 'non aggiornato');
+    expect(
+      jsonDecode(WidgetBridge.encode(state)!)['updated'],
+      isNotEmpty,
+      reason: 'restano i dati di prima, con la loro ora',
+    );
+
+    down = false;
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), '');
+
+    await state.startFollowing(Place(name: 'Qui', lat: 40.35, lon: 18.17));
+    where = () async => throw const LocationException('La localizzazione del telefono è spenta.');
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), 'posizione non letta');
   });
 
   test('widget aggiornato dal background appena arriva la previsione, senza aspettare ISPRA', () async {
