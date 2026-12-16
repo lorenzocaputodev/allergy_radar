@@ -3,6 +3,8 @@
     <string name="app_name">Allergy Radar</string>
     <string name="widget_refresh">Aggiorna</string>
     <string name="widget_updating">Aggiorno…</string>
+    <string name="widget_locating">Aggiorno posizione e pollini…</string>
+    <string name="widget_channel">Aggiornamento dal widget</string>
     <string name="widget_yesterday">ieri %1$s</string>
     <string name="widget_prev">Allergeni precedenti</string>
     <string name="widget_next">Altri allergeni</string>

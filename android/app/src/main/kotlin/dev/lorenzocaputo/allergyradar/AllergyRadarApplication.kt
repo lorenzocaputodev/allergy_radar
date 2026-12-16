@@ -11,7 +11,7 @@ class AllergyRadarApplication : Application(), SharedPreferences.OnSharedPrefere
     }
 
     override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
-        if (key == AllergyWidgetProvider.KEY || key == AllergyWidgetProvider.THEME_KEY) {
+        if (key in setOf(AllergyWidgetProvider.KEY, AllergyWidgetProvider.THEME_KEY, AllergyWidgetProvider.FOLLOW_KEY)) {
             AllergyWidgetProvider.updateAll(this)
         }
     }

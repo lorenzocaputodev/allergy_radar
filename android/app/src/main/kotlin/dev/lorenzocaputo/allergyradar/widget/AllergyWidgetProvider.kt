@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -44,6 +45,7 @@ class AllergyWidgetProvider : AppWidgetProvider() {
         const val PREFS = "FlutterSharedPreferences"
         const val KEY = "flutter.widget_data"
         const val THEME_KEY = "flutter.widget_theme"
+        const val FOLLOW_KEY = "flutter.follow_location"
         private const val PAGES = "allergy_widget_pages"
         const val ACTION_PAGE = "dev.lorenzocaputo.allergyradar.widget.PAGE"
         const val EXTRA_STEP = "step"
@@ -141,11 +143,7 @@ class AllergyWidgetProvider : AppWidgetProvider() {
                 )
                 views.setOnClickPendingIntent(R.id.widget_root, pending)
             }
-            val refresh = Intent(context, WidgetActionReceiver::class.java).setAction(ACTION_REFRESH)
-            views.setOnClickPendingIntent(
-                R.id.widget_refresh,
-                PendingIntent.getBroadcast(context, 0, refresh, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-            )
+            views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context))
             manager.updateAppWidget(id, views)
         }
 
@@ -167,7 +165,29 @@ class AllergyWidgetProvider : AppWidgetProvider() {
             update(context, AppWidgetManager.getInstance(context), id)
         }
 
+        fun following(context: Context) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(FOLLOW_KEY, false)
+
+        private fun refreshIntent(context: Context): PendingIntent {
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            if (following(context)) {
+                val service = Intent(context, WidgetRefreshService::class.java)
+                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    PendingIntent.getForegroundService(context, 1, service, flags)
+                } else {
+                    PendingIntent.getService(context, 1, service, flags)
+                }
+            }
+            val refresh = Intent(context, WidgetActionReceiver::class.java).setAction(ACTION_REFRESH)
+            return PendingIntent.getBroadcast(context, 0, refresh, flags)
+        }
+
         fun refresh(context: Context) {
+            showUpdating(context)
+            enqueueRefresh(context)
+        }
+
+        fun showUpdating(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, AllergyWidgetProvider::class.java))
             ids.forEach { id ->
@@ -175,6 +195,9 @@ class AllergyWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_updated, context.getString(R.string.widget_updating))
                 manager.partiallyUpdateAppWidget(id, views)
             }
+        }
+
+        fun enqueueRefresh(context: Context) {
             val fetch = OneTimeWorkRequest.Builder(BackgroundWorker::class.java)
                 .setInputData(Data.Builder().putString(BackgroundWorker.DART_TASK_KEY, REFRESH_TASK).build())
                 .build()

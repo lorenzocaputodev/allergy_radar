@@ -218,6 +218,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> syncCache() async {
+    final fix = _prefs.getInt(kFollowFixAt);
+    if (followLocation && fix != null && (followFixAt == null || fix > followFixAt!.millisecondsSinceEpoch)) {
+      followFixAt = DateTime.fromMillisecondsSinceEpoch(fix);
+      followError = null;
+      followNeedsSettings = false;
+      final moved = _storedPlace;
+      if (moved != null && moved.cacheKey != place.cacheKey) {
+        place = moved;
+        snapshot = await _fromCache();
+        error = null;
+      }
+      notifyListeners();
+    }
     final cached = await _fromCache();
     if (cached == null || (snapshot != null && !estimatesOnly && !cached.fetchedAt.isAfter(snapshot!.fetchedAt))) {
       return;
@@ -307,10 +320,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  String? get storedPlaceKey {
+  String? get storedPlaceKey => _storedPlace?.cacheKey;
+
+  Place? get _storedPlace {
     try {
       final p = _prefs.getString(kPlace);
-      return p == null ? null : Place.fromJson(jsonDecode(p) as Map<String, dynamic>).cacheKey;
+      return p == null ? null : Place.fromJson(jsonDecode(p) as Map<String, dynamic>);
     } on Object {
       return null;
     }

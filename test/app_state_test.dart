@@ -637,6 +637,44 @@ void main() {
       expect(order, ['dati', 'posizione']);
     });
 
+    test('posizione letta dal widget: l’app al ritorno mostra il luogo nuovo senza rileggerla', () async {
+      final now = DateTime(2026, 11, 24, 8);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final prefs = await SharedPreferences.getInstance();
+        final asked = <bool>[];
+        final open = AppState(
+          repository(now),
+          prefs,
+          locate: ({bool ask = false}) async {
+            asked.add(ask);
+            return (lat: 39.93, lon: 18.17);
+          },
+          describe: (la, lo, renamed) async => at('Ugento', la),
+        );
+        await open.load();
+        await withClock(Clock.fixed(DateTime(2026, 11, 23, 14, 30)), () => open.startFollowing(at('Lecce', 40.35)));
+        expect(open.followOld, isTrue);
+
+        final background = AppState(
+          repository(now),
+          prefs,
+          locate: ({bool ask = false}) async => (lat: 39.93, lon: 18.17),
+          describe: (la, lo, renamed) async => at('Ugento', la),
+        );
+        await background.load();
+        await background.update(manual: true);
+        expect(background.place.name, 'Ugento');
+
+        await open.syncCache();
+        expect(open.place.name, 'Ugento');
+        expect(open.followOld, isFalse);
+        expect(open.hasData, isTrue);
+        await open.update();
+        expect(asked, isEmpty, reason: 'la posizione del widget è di adesso');
+      });
+    });
+
     test('aggiornare prima dell’onboarding non fa nulla', () async {
       SharedPreferences.setMockInitialValues({});
       final log = <Uri>[];

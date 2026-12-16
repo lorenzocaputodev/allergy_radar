@@ -15,15 +15,18 @@ import 'package:workmanager/workmanager.dart';
 import '../data/pollen_repository.dart';
 import '../models/alert_log.dart';
 import '../models/diary_entry.dart';
+import '../models/place_index.dart';
 import '../models/pollen_snapshot.dart';
 import '../models/station.dart';
 import '../state/app_state.dart';
 import '../state/diary_state.dart';
 import '../theme/palette.dart';
 import 'alert_planner.dart';
+import 'location_service.dart';
 import 'open_meteo_client.dart';
 import 'pollnet_client.dart';
 import 'widget_bridge.dart';
+import 'widget_fix.dart';
 
 @pragma('vm:entry-point')
 void alertsCallbackDispatcher() {
@@ -260,13 +263,22 @@ class AlertsService {
   }
 
   // --- Controllo in background ---
-  static Future<AppState> _backgroundState(SharedPreferences prefs, http.Client client) async {
+  static Future<AppState> _backgroundState(SharedPreferences prefs, http.Client client, {WidgetFix? fix}) async {
     final repo = PollenRepository(
       openMeteo: OpenMeteoClient(client),
       pollnet: PollnetClient(client),
       stations: StationDirectory.parse(await rootBundle.loadString('assets/data/stations.json')),
     );
-    final app = AppState(repo, prefs);
+    final places = fix == null ? null : PlaceIndex.parse(await rootBundle.loadString('assets/data/places.json'));
+    final app = AppState(
+      repo,
+      prefs,
+      locate: fix?.locate,
+      describe: places == null
+          ? null
+          : (lat, lon, renamed) =>
+                LocationService.placeAt(lat, lon, reverse: LocationService.androidGeocoder, index: places),
+    );
     await app.load();
     return app;
   }
@@ -277,14 +289,15 @@ class AlertsService {
     await prefs.reload();
     final client = http.Client();
     try {
-      final app = await _backgroundState(prefs, client);
+      final fix = force ? await WidgetFix.take(prefs, DateTime.now()) : null;
+      final app = await _backgroundState(prefs, client, fix: fix);
       if (!app.onboarded) return;
-      final asked = app.place.cacheKey;
       if (force || app.isStaleWithin(backgroundEarly)) {
         await refreshWidget(prefs, app, manual: force, early: backgroundEarly);
         await prefs.reload();
+        if (app.storedPlaceKey != app.place.cacheKey) return;
         await app.load();
-        if (app.place.cacheKey != asked || !app.onboarded) return;
+        if (!app.onboarded) return;
       }
       await WidgetBridge.save(prefs, app);
       await reschedule(prefs, app, DiaryState(prefs));
@@ -310,7 +323,7 @@ class AlertsService {
 
     app.addListener(showEarly);
     try {
-      await app.refresh(manual: manual, early: early);
+      await app.update(manual: manual, early: early);
     } finally {
       app.removeListener(showEarly);
     }
