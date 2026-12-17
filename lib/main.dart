@@ -81,16 +81,9 @@ Future<void> main() async {
     diary.reload();
   }
 
-  Future<void> freshenData() async {
-    final followFirst = state.followLocation && state.hasData;
-    if (followFirst) await state.relocate();
-    if (state.isStale) await state.refresh();
-    if (state.followLocation && !followFirst) await state.relocate();
-  }
-
   void freshen() {
     if (!state.onboarded) return;
-    unawaited(freshenData());
+    unawaited(state.update());
     unawaited(updates.checkIfDue());
   }
 

@@ -274,4 +274,11 @@ void main() {
       expect(DiaryState(await SharedPreferences.getInstance()).medications, ['Antistaminico', 'Mometasone']);
     });
   });
+
+  test('voce di oggi salvata senza dati: tiene il luogo, così le misure arrivano dopo', () {
+    expect(DiaryEntry.placeFor(saved: null, current: 'lecce', today: true, withData: false), 'lecce');
+    expect(DiaryEntry.placeFor(saved: null, current: 'lecce', today: false, withData: false), isNull);
+    expect(DiaryEntry.placeFor(saved: 'roma', current: 'lecce', today: false, withData: false), 'roma');
+    expect(DiaryEntry.placeFor(saved: 'roma', current: 'lecce', today: true, withData: true), 'lecce');
+  });
 }

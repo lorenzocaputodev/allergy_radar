@@ -66,9 +66,15 @@ class LocationService {
       throw const LocationException('Permesso negato. Puoi sempre cercare una città.');
     }
     final fresh = _channel.invokeMapMethod<String, double>('current');
-    final quick = recent == null
-        ? null
-        : await _channel.invokeMapMethod<String, double>('lastKnown', {'maxAgeMs': recent.inMilliseconds});
+    Map<String, double>? quick;
+    try {
+      quick = recent == null
+          ? null
+          : await _channel.invokeMapMethod<String, double>('lastKnown', {'maxAgeMs': recent.inMilliseconds});
+    } on Object {
+      fresh.ignore();
+      rethrow;
+    }
     Map<String, double>? pos;
     if (quick == null) {
       pos = await fresh;
@@ -90,12 +96,13 @@ class LocationService {
     required ReverseGeocoder reverse,
     PlaceIndex? index,
     void Function(Place)? renamed,
+    Duration wait = nameTimeout,
   }) async {
     Place named(({String name, String? region}) f) => Place(name: f.name, region: f.region, lat: lat, lon: lon);
     final lookup = Future(() => reverse(lat, lon));
     ({String name, String? region})? found;
     try {
-      found = await lookup.timeout(nameTimeout);
+      found = await lookup.timeout(wait);
     } on Object {
       found = null;
     }

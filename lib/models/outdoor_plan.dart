@@ -33,7 +33,7 @@ class OutdoorPlan {
     if (hourly.isEmpty) return null;
     final others = [
       for (final s in followed)
-        if (s.hourly.isEmpty && s.level != Level.none) s,
+        if (s.hourly.isEmpty && s.level != Level.none && s.isCurrent(now)) s,
     ];
     final floor = others.fold(Level.none, (l, s) => l.max(s.level));
 

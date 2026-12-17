@@ -332,7 +332,7 @@ Future<void> _importBackup(BuildContext context) async {
     updates.load();
     final days = entries == 1 ? '1 giorno' : '$entries giorni';
     if (context.mounted) _toast(context, 'Backup importato: $days di diario.');
-    await state.refresh();
+    await state.update(manual: true);
   } on FormatException catch (e) {
     if (context.mounted) _toast(context, e.message);
   } on Object {

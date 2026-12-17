@@ -5,6 +5,7 @@ import 'package:allergy_radar/data/pollen_repository.dart';
 import 'package:allergy_radar/models/allergen.dart';
 import 'package:allergy_radar/models/level.dart';
 import 'package:allergy_radar/models/place.dart';
+import 'package:allergy_radar/models/pollen_snapshot.dart';
 import 'package:allergy_radar/services/alerts_service.dart';
 import 'package:allergy_radar/services/location_service.dart';
 import 'package:allergy_radar/services/open_meteo_client.dart';
@@ -245,6 +246,22 @@ void main() {
     expect(state.snapshot, isNotNull);
   });
 
+  test('aggiornare a mano durante un aggiornamento automatico: dopo riscarica forzando ISPRA', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final repo = _SlowRepository(DateTime(2026, 9, 25, 10));
+    final state = AppState(repo, await SharedPreferences.getInstance());
+    await state.load();
+
+    final auto = state.refresh();
+    final manual = state.refresh(manual: true);
+    final again = state.refresh(manual: true);
+    repo.gate.complete();
+    await auto;
+    await manual;
+    await again;
+    expect(repo.asked, ['Lecce', 'Lecce'], reason: 'una volta in automatico, una a mano; il secondo tocco si unisce');
+  });
+
   test('il livello del giorno dice quando viene solo da una stima', () async {
     SharedPreferences.setMockInitialValues({
       'onboarded': true,
@@ -349,6 +366,36 @@ void main() {
     expect(state.isStale, isTrue);
   });
 
+  test('«da tenere d’occhio» segue il livello del giorno: niente misure vecchie', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final now = DateTime(2026, 9, 30, 10);
+    await withClock(Clock.fixed(now), () async {
+      final state = AppState(repository(now), await SharedPreferences.getInstance());
+      await state.load();
+      await state.refresh();
+      await state.setFollowed(Allergens.cypress, true);
+      final snap = state.snapshot!;
+      state.snapshot = PollenSnapshot(
+        place: snap.place,
+        fetchedAt: snap.fetchedAt,
+        air: snap.air,
+        area: snap.area,
+        statuses: {
+          ...snap.statuses,
+          Allergens.cypress.id: AllergenStatus(
+            allergen: Allergens.cypress,
+            kind: DataKind.measured,
+            level: Level.veryHigh,
+            date: now.subtract(const Duration(days: 12)),
+          ),
+        },
+      );
+      expect(state.followedStatuses.map((s) => s.allergen), contains(Allergens.cypress));
+      expect(state.aboveThreshold.map((s) => s.allergen), isNot(contains(Allergens.cypress)));
+      expect(state.dayLevel, isNot(Level.veryHigh));
+    });
+  });
+
   test('stime di ripiego: il widget non dice «aggiornato»', () async {
     SharedPreferences.setMockInitialValues({'onboarded': true});
     final state = AppState(
@@ -358,6 +405,51 @@ void main() {
     await state.load();
     await state.refresh();
     expect(WidgetBridge.encode(state), contains('"updated":""'));
+    expect(WidgetBridge.problem(state), 'non aggiornato');
+  });
+
+  test('widget: dice se l’ultimo aggiornamento o la posizione non sono riusciti', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final prefs = await SharedPreferences.getInstance();
+    var down = false;
+    var where = () async => (lat: 40.35, lon: 18.17);
+    final client = MockClient(
+      (req) async => down
+          ? http.Response('errore', 503)
+          : http.Response.fromStream(await fakeHttp().send(http.Request(req.method, req.url))),
+    );
+    final state = AppState(
+      PollenRepository(
+        openMeteo: OpenMeteoClient(client),
+        pollnet: PollnetClient(client),
+        stations: stationDirectory(),
+        clock: () => DateTime(2026, 9, 30, 10),
+      ),
+      prefs,
+      locate: ({bool ask = false}) => where(),
+      describe: (la, lo, renamed) async => Place(name: 'Qui', lat: la, lon: lo),
+    );
+    await state.load();
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), '');
+
+    down = true;
+    await state.update(manual: true);
+    expect(jsonDecode(WidgetBridge.encode(state)!)['problem'], 'non aggiornato');
+    expect(
+      jsonDecode(WidgetBridge.encode(state)!)['updated'],
+      isNotEmpty,
+      reason: 'restano i dati di prima, con la loro ora',
+    );
+
+    down = false;
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), '');
+
+    await state.startFollowing(Place(name: 'Qui', lat: 40.35, lon: 18.17));
+    where = () async => throw const LocationException('La localizzazione del telefono è spenta.');
+    await state.update(manual: true);
+    expect(WidgetBridge.problem(state), 'posizione non letta');
   });
 
   test('widget aggiornato dal background appena arriva la previsione, senza aspettare ISPRA', () async {
@@ -552,6 +644,167 @@ void main() {
         await state.relocate();
         expect(asked, [true, false]);
       });
+    });
+
+    test(
+      'aggiornare: in automatico salta posizione recente e dati freschi, a mano rilegge e riscarica tutto',
+      () async {
+        var now = DateTime(2026, 11, 23, 14, 30);
+        await withClock(Clock(() => now), () async {
+          SharedPreferences.setMockInitialValues({'onboarded': true});
+          final asked = <bool>[];
+          final log = <Uri>[];
+          final state = AppState(
+            repository(DateTime(2026, 11, 23, 14, 30), log: log),
+            await SharedPreferences.getInstance(),
+            locate: ({bool ask = false}) async {
+              asked.add(ask);
+              return (lat: 40.35, lon: 18.17);
+            },
+            describe: (la, lo, renamed) async => at('Qui', la),
+          );
+          await state.load();
+          await state.startFollowing(at('Qui', 40.35));
+          expect(state.hasData, isTrue);
+
+          now = DateTime(2026, 11, 23, 14, 40);
+          log.clear();
+          await state.update();
+          expect(asked, isEmpty);
+          expect(log, isEmpty);
+
+          await state.update(manual: true);
+          expect(asked, [
+            false,
+          ], reason: 'a mano la posizione si rilegge anche entro 15 minuti, senza chiedere permessi');
+          expect(state.followFixAt, now);
+          expect(log.where((u) => u.host == 'air-quality-api.open-meteo.com'), hasLength(1));
+          expect(log.where((u) => u.host == 'sdi.isprambiente.it'), isNotEmpty, reason: 'a mano anche le misure');
+        });
+      },
+    );
+
+    test('aggiornare a mano dopo uno spostamento: si vedono i dati del luogo nuovo', () async {
+      final now = DateTime(2026, 11, 23, 14, 30);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        var lat = 40.35;
+        final log = <Uri>[];
+        final state = AppState(
+          repository(now, log: log),
+          await SharedPreferences.getInstance(),
+          locate: ({bool ask = false}) async => (lat: lat, lon: 18.17),
+          describe: (la, lo, renamed) async => at('Altrove', la),
+        );
+        await state.load();
+        await state.startFollowing(at('Qui', 40.35));
+
+        lat = 40.6;
+        log.clear();
+        await state.update(manual: true);
+        expect(state.place.name, 'Altrove');
+        expect(state.snapshot!.place.cacheKey, state.place.cacheKey);
+        final forecasts = log.where((u) => u.host == 'air-quality-api.open-meteo.com').toList();
+        expect(forecasts.last.queryParameters['latitude'], '40.60');
+        final again = AppState(repository(now), await SharedPreferences.getInstance());
+        await again.load();
+        expect(again.place.name, 'Altrove');
+        expect(again.snapshot!.place.cacheKey, again.place.cacheKey, reason: 'in cache i dati del luogo nuovo');
+      });
+    });
+
+    test('aggiornare a mano: i dati arrivano senza aspettare la posizione', () async {
+      final now = DateTime(2026, 11, 23, 14, 30);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final gate = Completer<void>();
+        var slow = false;
+        final state = AppState(
+          repository(now),
+          await SharedPreferences.getInstance(),
+          locate: ({bool ask = false}) async {
+            if (slow) await gate.future;
+            return (lat: 40.35, lon: 18.17);
+          },
+          describe: (la, lo, renamed) async => at('Qui', la),
+        );
+        await state.load();
+        await state.startFollowing(at('Qui', 40.35));
+        final before = state.snapshot;
+        slow = true;
+        final pull = state.update(manual: true);
+        await pumpEventQueue();
+        expect(identical(state.snapshot, before), isFalse, reason: 'previsione nuova mentre la posizione è in corso');
+        gate.complete();
+        await pull;
+      });
+    });
+
+    test('aggiornare senza dati: prima i dati del luogo salvato, poi la posizione', () async {
+      SharedPreferences.setMockInitialValues({'onboarded': true, 'follow_location': true});
+      final order = <String>[];
+      final state = AppState(
+        repository(DateTime(2026, 9, 30, 10)),
+        await SharedPreferences.getInstance(),
+        locate: ({bool ask = false}) async {
+          order.add('posizione');
+          return (lat: 40.35, lon: 18.17);
+        },
+        describe: (la, lo, renamed) async => at('Qui', la),
+      );
+      await state.load();
+      state.addListener(() {
+        if (state.hasData && !order.contains('dati')) order.add('dati');
+      });
+      await state.update();
+      expect(order, ['dati', 'posizione']);
+    });
+
+    test('posizione letta dal widget: l’app al ritorno mostra il luogo nuovo senza rileggerla', () async {
+      final now = DateTime(2026, 11, 24, 8);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final prefs = await SharedPreferences.getInstance();
+        final asked = <bool>[];
+        final open = AppState(
+          repository(now),
+          prefs,
+          locate: ({bool ask = false}) async {
+            asked.add(ask);
+            return (lat: 39.93, lon: 18.17);
+          },
+          describe: (la, lo, renamed) async => at('Ugento', la),
+        );
+        await open.load();
+        await withClock(Clock.fixed(DateTime(2026, 11, 23, 14, 30)), () => open.startFollowing(at('Lecce', 40.35)));
+        expect(open.followOld, isTrue);
+
+        final background = AppState(
+          repository(now),
+          prefs,
+          locate: ({bool ask = false}) async => (lat: 39.93, lon: 18.17),
+          describe: (la, lo, renamed) async => at('Ugento', la),
+        );
+        await background.load();
+        await background.update(manual: true);
+        expect(background.place.name, 'Ugento');
+
+        await open.syncCache();
+        expect(open.place.name, 'Ugento');
+        expect(open.followOld, isFalse);
+        expect(open.hasData, isTrue);
+        await open.update();
+        expect(asked, isEmpty, reason: 'la posizione del widget è di adesso');
+      });
+    });
+
+    test('aggiornare prima dell’onboarding non fa nulla', () async {
+      SharedPreferences.setMockInitialValues({});
+      final log = <Uri>[];
+      final state = AppState(repository(DateTime(2026, 9, 30, 10), log: log), await SharedPreferences.getInstance());
+      await state.load();
+      await state.update(manual: true);
+      expect(log, isEmpty);
     });
 
     test('seguire la posizione: cambia luogo solo oltre 5 km e non riempie i luoghi salvati', () async {

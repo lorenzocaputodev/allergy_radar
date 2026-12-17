@@ -341,7 +341,8 @@ class _EntryCard extends StatelessWidget {
     ];
     final pollen = [
       for (final a in followed)
-        if (e.pollen[a.id] case final l?) '${a.name} ${Level.fromIndex(l).label.toLowerCase()}',
+        if (e.pollen[a.id] case final l?)
+          '${a.name} ${Level.fromIndex(l).label.toLowerCase()} (${a.diaryKind.label.toLowerCase()})',
     ];
 
     Widget line(String label, String text) => Padding(

@@ -48,6 +48,16 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/widget_problem"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/widget_muted"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/widget_level"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

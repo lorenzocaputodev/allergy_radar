@@ -77,6 +77,7 @@ class AppState extends ChangeNotifier {
   PollenSnapshot? snapshot;
   String? error;
   final _inflight = <String, Future<void>>{};
+  final _inflightManual = <String>{};
   int _running = 0;
 
   Future<void>? _following;
@@ -117,7 +118,7 @@ class AppState extends ChangeNotifier {
   }
 
   List<AllergenStatus> get aboveThreshold =>
-      followedStatuses.where((s) => s.level != Level.none && s.level >= thresholdOf(s.allergen)).toList();
+      _dayStatuses.where((s) => s.level != Level.none && s.level >= thresholdOf(s.allergen)).toList();
 
   bool get followOld =>
       followLocation && (followFixAt == null || clock.now().difference(followFixAt!) > Place.followOldAfter);
@@ -153,7 +154,12 @@ class AppState extends ChangeNotifier {
           );
     followLocation = read(() => _prefs.getBool(kFollowLocation) ?? false, false);
     final fix = read(() => _prefs.getInt(kFollowFixAt), null);
-    followFixAt = fix == null ? null : DateTime.fromMillisecondsSinceEpoch(fix);
+    final fixAt = fix == null ? null : DateTime.fromMillisecondsSinceEpoch(fix);
+    if (fixAt != followFixAt) {
+      followError = null;
+      followNeedsSettings = false;
+    }
+    followFixAt = fixAt;
     final f = read(() => _prefs.getStringList(kFollowed), null);
     followed = f == null ? {..._defaultFollowed} : f.where((id) => Allergens.byId(id) != null).toSet();
     final t = read(() => _prefs.getString(kThresholds), null);
@@ -218,6 +224,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> syncCache() async {
+    final fix = _prefs.getInt(kFollowFixAt);
+    if (followLocation && fix != null && (followFixAt == null || fix > followFixAt!.millisecondsSinceEpoch)) {
+      followFixAt = DateTime.fromMillisecondsSinceEpoch(fix);
+      followError = null;
+      followNeedsSettings = false;
+      final moved = _storedPlace;
+      if (moved != null && moved.cacheKey != place.cacheKey) {
+        place = moved;
+        snapshot = await _fromCache();
+        error = null;
+      }
+      notifyListeners();
+    }
     final cached = await _fromCache();
     if (cached == null || (snapshot != null && !estimatesOnly && !cached.fetchedAt.isAfter(snapshot!.fetchedAt))) {
       return;
@@ -235,10 +254,31 @@ class AppState extends ChangeNotifier {
     await setPlace(p);
   }
 
+  Future<void> update({bool manual = false, Duration early = Duration.zero}) async {
+    if (!onboarded) return;
+    final placeFirst = followLocation && hasData;
+    if (manual && placeFirst) {
+      await Future.wait([relocate(force: true), refresh(manual: true, early: early)]);
+      return;
+    }
+    final from = place.cacheKey;
+    if (placeFirst) await relocate();
+    final moved = place.cacheKey != from;
+    if ((manual && !moved) || isStaleWithin(early)) await refresh(manual: manual && !moved, early: early);
+    if (followLocation && !placeFirst) await relocate(force: manual);
+  }
+
   Future<void> refresh({bool manual = false, Duration early = Duration.zero}) {
     final key = place.cacheKey;
-    return _inflight[key] ??= _refresh(manual: manual, early: early).whenComplete(() {
+    final running = _inflight[key];
+    if (running != null) {
+      if (!manual || _inflightManual.contains(key)) return running;
+      return running.then((_) => place.cacheKey == key ? refresh(manual: true, early: early) : null);
+    }
+    if (manual) _inflightManual.add(key);
+    return _inflight[key] = _refresh(manual: manual, early: early).whenComplete(() {
       _inflight.remove(key);
+      _inflightManual.remove(key);
     });
   }
 
@@ -297,10 +337,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  String? get storedPlaceKey {
+  String? get storedPlaceKey => _storedPlace?.cacheKey;
+
+  Place? get _storedPlace {
     try {
       final p = _prefs.getString(kPlace);
-      return p == null ? null : Place.fromJson(jsonDecode(p) as Map<String, dynamic>).cacheKey;
+      return p == null ? null : Place.fromJson(jsonDecode(p) as Map<String, dynamic>);
     } on Object {
       return null;
     }
@@ -402,11 +444,11 @@ class AppState extends ChangeNotifier {
     if (here != null && followLocation) await setPlace(here, following: true);
   }
 
-  Future<void> relocate({bool ask = false}) async {
+  Future<void> relocate({bool ask = false, bool force = false}) async {
     final (l, d) = (locate, describe);
     if (l == null || d == null) return;
     final fix = followFixAt;
-    if (!ask && followError == null && fix != null && clock.now().difference(fix) < followEvery) return;
+    if (!ask && !force && followError == null && fix != null && clock.now().difference(fix) < followEvery) return;
     if (ask) await _following;
     await follow(() => l(ask: ask), (lat, lon) => d(lat, lon, (p) => unawaited(rename(p))));
   }

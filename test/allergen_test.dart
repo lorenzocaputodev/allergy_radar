@@ -14,4 +14,10 @@ void main() {
     }
     expect(Directory('assets/images/plants').listSync(), hasLength(Allergens.all.length));
   });
+
+  test('nel diario ogni livello ha la sua fonte: previsione per chi ce l’ha, altrimenti misura', () {
+    expect(Allergens.grass.diaryKind, DataKind.forecast);
+    expect(Allergens.parietaria.diaryKind, DataKind.measured);
+    expect(Allergens.all.map((a) => a.diaryKind), isNot(contains(DataKind.estimate)));
+  });
 }

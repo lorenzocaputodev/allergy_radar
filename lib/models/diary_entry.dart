@@ -1,6 +1,13 @@
 import '../utils/days.dart';
 
 class DiaryEntry {
+  static String? placeFor({
+    required String? saved,
+    required String current,
+    required bool today,
+    required bool withData,
+  }) => withData ? current : saved ?? (today ? current : null);
+
   const DiaryEntry({
     required this.date,
     this.nose = 0,

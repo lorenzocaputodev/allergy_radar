@@ -68,6 +68,7 @@ class Backup {
     for (final k in _keys.where((k) => !values.containsKey(k))) {
       await prefs.remove(k);
     }
+    await prefs.remove(AppState.kFollowFixAt);
     return entries;
   }
 
@@ -113,7 +114,8 @@ class Backup {
   static String diaryCsv(List<DiaryEntry> entries, {List<Allergen> followed = const []}) {
     final allergens = [...followed, ...Allergens.all.where((a) => !followed.contains(a))];
     String cell(Object? v) {
-      final s = '${v ?? ''}';
+      final raw = '${v ?? ''}';
+      final s = v is String && raw.startsWith(RegExp('[=+\\-@\t\r]')) ? "'$raw" : raw;
       return s.contains(RegExp('[;"\r\n]')) ? '"${s.replaceAll('"', '""')}"' : s;
     }
 
@@ -129,7 +131,7 @@ class Backup {
         'farmaci',
         'ore all’aperto',
         'nota',
-        for (final a in allergens) a.name,
+        for (final a in allergens) '${a.name} (${a.diaryKind.label.toLowerCase()})',
       ],
       for (final e in entries.reversed)
         [

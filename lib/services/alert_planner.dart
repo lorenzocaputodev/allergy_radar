@@ -33,6 +33,7 @@ class AlertPlanner {
     required List<AllergenStatus> followed,
     required Level Function(Allergen) thresholdOf,
     required bool diaryDoneToday,
+    bool hasData = true,
     bool followingPlace = false,
     DateTime? placeFixedAt,
     HourlyWeather? weather,
@@ -51,7 +52,7 @@ class AlertPlanner {
 
     final out = <AlertMessage>[];
 
-    if (settings.briefing && followed.isNotEmpty) {
+    if (settings.briefing && hasData && followed.isNotEmpty) {
       final when = next(settings.briefingAt);
       final levels = {for (final s in followed) s.allergen: _levelOn(s, when.dateOnly)};
       final current = followed.where((s) => s.isCurrent(when)).toList();
@@ -88,7 +89,7 @@ class AlertPlanner {
       }
     }
 
-    if (settings.tomorrow) {
+    if (settings.tomorrow && hasData) {
       final when = next(settings.tomorrowAt);
       final target = when.dateOnly.plusDays(1);
       final bothering = <String>[];

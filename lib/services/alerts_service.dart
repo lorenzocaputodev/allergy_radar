@@ -15,15 +15,18 @@ import 'package:workmanager/workmanager.dart';
 import '../data/pollen_repository.dart';
 import '../models/alert_log.dart';
 import '../models/diary_entry.dart';
+import '../models/place_index.dart';
 import '../models/pollen_snapshot.dart';
 import '../models/station.dart';
 import '../state/app_state.dart';
 import '../state/diary_state.dart';
 import '../theme/palette.dart';
 import 'alert_planner.dart';
+import 'location_service.dart';
 import 'open_meteo_client.dart';
 import 'pollnet_client.dart';
 import 'widget_bridge.dart';
+import 'widget_fix.dart';
 
 @pragma('vm:entry-point')
 void alertsCallbackDispatcher() {
@@ -172,6 +175,7 @@ class AlertsService {
       followed: app.followedStatuses,
       thresholdOf: app.thresholdOf,
       diaryDoneToday: diaryDone,
+      hasData: app.hasData,
       followingPlace: app.followLocation,
       placeFixedAt: app.followFixAt,
       weather: app.snapshot?.weather,
@@ -206,11 +210,12 @@ class AlertsService {
       final scheduled = <AlertMessage>[];
       for (final m in messages) {
         try {
+          final soon = DateTime.now().add(const Duration(seconds: 5));
           await _plugin.zonedSchedule(
             _id(m.kind),
             m.title,
             m.body,
-            tz.TZDateTime.from(m.at, tz.UTC),
+            tz.TZDateTime.from(m.at.isAfter(soon) ? m.at : soon, tz.UTC),
             _details(m.kind, m.body),
             androidScheduleMode: mode,
             payload: _payload(m),
@@ -260,31 +265,46 @@ class AlertsService {
   }
 
   // --- Controllo in background ---
-  static Future<AppState> _backgroundState(SharedPreferences prefs, http.Client client) async {
+  static Future<AppState> _backgroundState(SharedPreferences prefs, http.Client client, {WidgetFix? fix}) async {
     final repo = PollenRepository(
       openMeteo: OpenMeteoClient(client),
       pollnet: PollnetClient(client),
       stations: StationDirectory.parse(await rootBundle.loadString('assets/data/stations.json')),
     );
-    final app = AppState(repo, prefs);
+    final places = fix == null ? null : PlaceIndex.parse(await rootBundle.loadString('assets/data/places.json'));
+    final app = AppState(
+      repo,
+      prefs,
+      locate: fix?.locate,
+      describe: places == null
+          ? null
+          : (lat, lon, renamed) => LocationService.placeAt(
+              lat,
+              lon,
+              reverse: LocationService.androidGeocoder,
+              index: places,
+              wait: LocationService.lateNameTimeout,
+            ),
+    );
     await app.load();
     return app;
   }
 
-  static Future<void> runInBackground({bool force = false}) async {
+  static Future<void> runInBackground({bool force = false, http.Client? httpClient}) async {
     await init(background: true);
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final client = http.Client();
+    final client = httpClient ?? http.Client();
     try {
-      final app = await _backgroundState(prefs, client);
+      final fix = force ? await WidgetFix.take(prefs, DateTime.now()) : null;
+      final app = await _backgroundState(prefs, client, fix: fix);
       if (!app.onboarded) return;
-      final asked = app.place.cacheKey;
       if (force || app.isStaleWithin(backgroundEarly)) {
         await refreshWidget(prefs, app, manual: force, early: backgroundEarly);
         await prefs.reload();
+        if (app.storedPlaceKey != app.place.cacheKey) return;
         await app.load();
-        if (app.place.cacheKey != asked || !app.onboarded) return;
+        if (!app.onboarded) return;
       }
       await WidgetBridge.save(prefs, app);
       await reschedule(prefs, app, DiaryState(prefs));
@@ -299,10 +319,9 @@ class AlertsService {
     bool manual = false,
     Duration early = Duration.zero,
   }) async {
-    final asked = app.place.cacheKey;
     PollenSnapshot? shown = app.snapshot;
     void showEarly() {
-      if (app.snapshot case final snap? when !identical(snap, shown) && snap.place.cacheKey == asked) {
+      if (app.snapshot case final snap? when !identical(snap, shown) && snap.place.cacheKey == app.place.cacheKey) {
         shown = snap;
         unawaited(WidgetBridge.save(prefs, app));
       }
@@ -310,7 +329,7 @@ class AlertsService {
 
     app.addListener(showEarly);
     try {
-      await app.refresh(manual: manual, early: early);
+      await app.update(manual: manual, early: early);
     } finally {
       app.removeListener(showEarly);
     }
