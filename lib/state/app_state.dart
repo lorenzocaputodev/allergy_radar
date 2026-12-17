@@ -77,6 +77,7 @@ class AppState extends ChangeNotifier {
   PollenSnapshot? snapshot;
   String? error;
   final _inflight = <String, Future<void>>{};
+  final _inflightManual = <String>{};
   int _running = 0;
 
   Future<void>? _following;
@@ -117,7 +118,7 @@ class AppState extends ChangeNotifier {
   }
 
   List<AllergenStatus> get aboveThreshold =>
-      followedStatuses.where((s) => s.level != Level.none && s.level >= thresholdOf(s.allergen)).toList();
+      _dayStatuses.where((s) => s.level != Level.none && s.level >= thresholdOf(s.allergen)).toList();
 
   bool get followOld =>
       followLocation && (followFixAt == null || clock.now().difference(followFixAt!) > Place.followOldAfter);
@@ -153,7 +154,12 @@ class AppState extends ChangeNotifier {
           );
     followLocation = read(() => _prefs.getBool(kFollowLocation) ?? false, false);
     final fix = read(() => _prefs.getInt(kFollowFixAt), null);
-    followFixAt = fix == null ? null : DateTime.fromMillisecondsSinceEpoch(fix);
+    final fixAt = fix == null ? null : DateTime.fromMillisecondsSinceEpoch(fix);
+    if (fixAt != followFixAt) {
+      followError = null;
+      followNeedsSettings = false;
+    }
+    followFixAt = fixAt;
     final f = read(() => _prefs.getStringList(kFollowed), null);
     followed = f == null ? {..._defaultFollowed} : f.where((id) => Allergens.byId(id) != null).toSet();
     final t = read(() => _prefs.getString(kThresholds), null);
@@ -264,8 +270,15 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh({bool manual = false, Duration early = Duration.zero}) {
     final key = place.cacheKey;
-    return _inflight[key] ??= _refresh(manual: manual, early: early).whenComplete(() {
+    final running = _inflight[key];
+    if (running != null) {
+      if (!manual || _inflightManual.contains(key)) return running;
+      return running.then((_) => place.cacheKey == key ? refresh(manual: true, early: early) : null);
+    }
+    if (manual) _inflightManual.add(key);
+    return _inflight[key] = _refresh(manual: manual, early: early).whenComplete(() {
       _inflight.remove(key);
+      _inflightManual.remove(key);
     });
   }
 

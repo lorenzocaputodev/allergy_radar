@@ -96,4 +96,17 @@ void main() {
     expect(OutdoorPlan.of([hourly(Allergens.grass, grass)], at(22)), isNull);
     expect(OutdoorPlan.of([daily(Allergens.parietaria, Level.high)], at(7)), isNull);
   });
+
+  test('allergeni senza dati orari: una misura vecchia non alza il fondo', () {
+    final grassLow = [1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3];
+    final oldCypress = AllergenStatus(
+      allergen: Allergens.cypress,
+      kind: DataKind.measured,
+      level: Level.high,
+      date: day.subtract(const Duration(days: 12)),
+    );
+    final stale = OutdoorPlan.of([hourly(Allergens.grass, grassLow), oldCypress], at(7))!;
+    expect(stale.others, isEmpty, reason: 'una misura di 12 giorni fa non alza il livello di oggi');
+    expect(stale.good, [(7, 10)]);
+  });
 }

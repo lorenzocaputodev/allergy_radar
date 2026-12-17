@@ -5,6 +5,7 @@ import 'package:allergy_radar/data/pollen_repository.dart';
 import 'package:allergy_radar/models/allergen.dart';
 import 'package:allergy_radar/models/level.dart';
 import 'package:allergy_radar/models/place.dart';
+import 'package:allergy_radar/models/pollen_snapshot.dart';
 import 'package:allergy_radar/services/alerts_service.dart';
 import 'package:allergy_radar/services/location_service.dart';
 import 'package:allergy_radar/services/open_meteo_client.dart';
@@ -245,6 +246,22 @@ void main() {
     expect(state.snapshot, isNotNull);
   });
 
+  test('aggiornare a mano durante un aggiornamento automatico: dopo riscarica forzando ISPRA', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final repo = _SlowRepository(DateTime(2026, 9, 25, 10));
+    final state = AppState(repo, await SharedPreferences.getInstance());
+    await state.load();
+
+    final auto = state.refresh();
+    final manual = state.refresh(manual: true);
+    final again = state.refresh(manual: true);
+    repo.gate.complete();
+    await auto;
+    await manual;
+    await again;
+    expect(repo.asked, ['Lecce', 'Lecce'], reason: 'una volta in automatico, una a mano; il secondo tocco si unisce');
+  });
+
   test('il livello del giorno dice quando viene solo da una stima', () async {
     SharedPreferences.setMockInitialValues({
       'onboarded': true,
@@ -347,6 +364,36 @@ void main() {
     expect(state.snapshot!.statuses.values.every((s) => s.kind == DataKind.estimate), isTrue);
     expect(state.error, contains('stime'));
     expect(state.isStale, isTrue);
+  });
+
+  test('«da tenere d’occhio» segue il livello del giorno: niente misure vecchie', () async {
+    SharedPreferences.setMockInitialValues({'onboarded': true});
+    final now = DateTime(2026, 9, 30, 10);
+    await withClock(Clock.fixed(now), () async {
+      final state = AppState(repository(now), await SharedPreferences.getInstance());
+      await state.load();
+      await state.refresh();
+      await state.setFollowed(Allergens.cypress, true);
+      final snap = state.snapshot!;
+      state.snapshot = PollenSnapshot(
+        place: snap.place,
+        fetchedAt: snap.fetchedAt,
+        air: snap.air,
+        area: snap.area,
+        statuses: {
+          ...snap.statuses,
+          Allergens.cypress.id: AllergenStatus(
+            allergen: Allergens.cypress,
+            kind: DataKind.measured,
+            level: Level.veryHigh,
+            date: now.subtract(const Duration(days: 12)),
+          ),
+        },
+      );
+      expect(state.followedStatuses.map((s) => s.allergen), contains(Allergens.cypress));
+      expect(state.aboveThreshold.map((s) => s.allergen), isNot(contains(Allergens.cypress)));
+      expect(state.dayLevel, isNot(Level.veryHigh));
+    });
   });
 
   test('stime di ripiego: il widget non dice «aggiornato»', () async {
