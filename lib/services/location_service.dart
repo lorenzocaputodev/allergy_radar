@@ -66,9 +66,15 @@ class LocationService {
       throw const LocationException('Permesso negato. Puoi sempre cercare una città.');
     }
     final fresh = _channel.invokeMapMethod<String, double>('current');
-    final quick = recent == null
-        ? null
-        : await _channel.invokeMapMethod<String, double>('lastKnown', {'maxAgeMs': recent.inMilliseconds});
+    Map<String, double>? quick;
+    try {
+      quick = recent == null
+          ? null
+          : await _channel.invokeMapMethod<String, double>('lastKnown', {'maxAgeMs': recent.inMilliseconds});
+    } on Object {
+      fresh.ignore();
+      rethrow;
+    }
     Map<String, double>? pos;
     if (quick == null) {
       pos = await fresh;

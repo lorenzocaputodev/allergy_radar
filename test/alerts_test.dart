@@ -25,6 +25,7 @@ void main() {
     AlertSettings settings = const AlertSettings(),
     List<AllergenStatus>? followed,
     bool diaryDone = false,
+    bool hasData = true,
     bool following = false,
     DateTime? fixedAt,
     HourlyWeather? weather,
@@ -35,6 +36,7 @@ void main() {
     followed: followed ?? [grass(Level.low, Level.moderate, 14), parietaria],
     thresholdOf: (_) => Level.moderate,
     diaryDoneToday: diaryDone,
+    hasData: hasData,
     followingPlace: following,
     placeFixedAt: fixedAt,
     weather: weather,
@@ -225,5 +227,11 @@ void main() {
       of(schedule(DateTime(2026, 9, 30, 6), weather: weather), AlertKind.briefing)!.body,
       contains('Pioggia dalle 7: pollini in calo.'),
     );
+  });
+
+  test('senza dati del luogo niente avvisi del mattino e di domani: solo il diario', () {
+    final kinds = schedule(DateTime(2026, 5, 10, 6), hasData: false).map((m) => m.kind);
+    expect(kinds, [AlertKind.diary]);
+    expect(schedule(DateTime(2026, 5, 10, 6)).map((m) => m.kind), contains(AlertKind.briefing));
   });
 }

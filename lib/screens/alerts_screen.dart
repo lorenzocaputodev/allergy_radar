@@ -77,6 +77,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
         followed: app.followedStatuses,
         thresholdOf: app.thresholdOf,
         diaryDoneToday: diaryDone,
+        hasData: app.hasData,
       ))
         m.kind: m.at,
     };

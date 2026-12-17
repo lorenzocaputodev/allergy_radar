@@ -175,6 +175,7 @@ class AlertsService {
       followed: app.followedStatuses,
       thresholdOf: app.thresholdOf,
       diaryDoneToday: diaryDone,
+      hasData: app.hasData,
       followingPlace: app.followLocation,
       placeFixedAt: app.followFixAt,
       weather: app.snapshot?.weather,
@@ -209,11 +210,12 @@ class AlertsService {
       final scheduled = <AlertMessage>[];
       for (final m in messages) {
         try {
+          final soon = DateTime.now().add(const Duration(seconds: 5));
           await _plugin.zonedSchedule(
             _id(m.kind),
             m.title,
             m.body,
-            tz.TZDateTime.from(m.at, tz.UTC),
+            tz.TZDateTime.from(m.at.isAfter(soon) ? m.at : soon, tz.UTC),
             _details(m.kind, m.body),
             androidScheduleMode: mode,
             payload: _payload(m),
