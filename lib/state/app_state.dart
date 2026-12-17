@@ -251,8 +251,12 @@ class AppState extends ChangeNotifier {
   Future<void> update({bool manual = false, Duration early = Duration.zero}) async {
     if (!onboarded) return;
     final placeFirst = followLocation && hasData;
+    if (manual && placeFirst) {
+      await Future.wait([relocate(force: true), refresh(manual: true, early: early)]);
+      return;
+    }
     final from = place.cacheKey;
-    if (placeFirst) await relocate(force: manual);
+    if (placeFirst) await relocate();
     final moved = place.cacheKey != from;
     if ((manual && !moved) || isStaleWithin(early)) await refresh(manual: manual && !moved, early: early);
     if (followLocation && !placeFirst) await relocate(force: manual);

@@ -90,12 +90,13 @@ class LocationService {
     required ReverseGeocoder reverse,
     PlaceIndex? index,
     void Function(Place)? renamed,
+    Duration wait = nameTimeout,
   }) async {
     Place named(({String name, String? region}) f) => Place(name: f.name, region: f.region, lat: lat, lon: lon);
     final lookup = Future(() => reverse(lat, lon));
     ({String name, String? region})? found;
     try {
-      found = await lookup.timeout(nameTimeout);
+      found = await lookup.timeout(wait);
     } on Object {
       found = null;
     }

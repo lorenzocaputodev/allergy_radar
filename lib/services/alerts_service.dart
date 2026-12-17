@@ -276,18 +276,23 @@ class AlertsService {
       locate: fix?.locate,
       describe: places == null
           ? null
-          : (lat, lon, renamed) =>
-                LocationService.placeAt(lat, lon, reverse: LocationService.androidGeocoder, index: places),
+          : (lat, lon, renamed) => LocationService.placeAt(
+              lat,
+              lon,
+              reverse: LocationService.androidGeocoder,
+              index: places,
+              wait: LocationService.lateNameTimeout,
+            ),
     );
     await app.load();
     return app;
   }
 
-  static Future<void> runInBackground({bool force = false}) async {
+  static Future<void> runInBackground({bool force = false, http.Client? httpClient}) async {
     await init(background: true);
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final client = http.Client();
+    final client = httpClient ?? http.Client();
     try {
       final fix = force ? await WidgetFix.take(prefs, DateTime.now()) : null;
       final app = await _backgroundState(prefs, client, fix: fix);
@@ -312,10 +317,9 @@ class AlertsService {
     bool manual = false,
     Duration early = Duration.zero,
   }) async {
-    final asked = app.place.cacheKey;
     PollenSnapshot? shown = app.snapshot;
     void showEarly() {
-      if (app.snapshot case final snap? when !identical(snap, shown) && snap.place.cacheKey == asked) {
+      if (app.snapshot case final snap? when !identical(snap, shown) && snap.place.cacheKey == app.place.cacheKey) {
         shown = snap;
         unawaited(WidgetBridge.save(prefs, app));
       }

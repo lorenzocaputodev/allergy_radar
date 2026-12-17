@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
+import androidx.work.ExistingWorkPolicy
 import dev.lorenzocaputo.allergyradar.LocationReader
 import dev.lorenzocaputo.allergyradar.R
 import org.json.JSONObject
@@ -24,8 +25,10 @@ class WidgetRefreshService : Service() {
         val reader = LocationReader(this)
         val following = AllergyWidgetProvider.following(this)
         val canLocate = following && reader.granted() && reader.enabled()
-        if (!goForeground(canLocate)) {
-            finish(null, if (following) "none" else null)
+        val locating = canLocate && goForeground(true)
+        if (!locating && !goForeground(false)) {
+            if (!running) AllergyWidgetProvider.refresh(this)
+            stopSelf()
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
@@ -35,6 +38,7 @@ class WidgetRefreshService : Service() {
             !following -> finish(null, null)
             !reader.enabled() -> finish(null, "off")
             !reader.granted() -> finish(null, "denied")
+            !locating -> finish(null, "none")
             else -> try {
                 reader.current { finish(it, "none") }
             } catch (_: Exception) {
@@ -44,19 +48,19 @@ class WidgetRefreshService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun goForeground(canLocate: Boolean): Boolean {
+    private fun goForeground(location: Boolean): Boolean {
         val notification = notification()
         return try {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> startForeground(
                     ID,
                     notification,
-                    if (canLocate) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE,
+                    if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE,
                 )
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> startForeground(
                     ID,
                     notification,
-                    if (canLocate) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE,
+                    if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE,
                 )
                 else -> startForeground(ID, notification)
             }
@@ -73,9 +77,9 @@ class WidgetRefreshService : Service() {
             if (location != null) fix.put("lat", location.latitude).put("lon", location.longitude) else fix.put("error", error)
             getSharedPreferences(AllergyWidgetProvider.PREFS, Context.MODE_PRIVATE).edit()
                 .putString(FIX_KEY, fix.toString())
-                .commit()
+                .apply()
         }
-        AllergyWidgetProvider.enqueueRefresh(this)
+        AllergyWidgetProvider.enqueueRefresh(this, ExistingWorkPolicy.APPEND_OR_REPLACE)
         running = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
         stopSelf()

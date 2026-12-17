@@ -285,7 +285,7 @@ class _HeroState extends State<_Hero> {
     final next = DateTime(now.year, now.month, now.day, now.hour + 1);
     _tick = Timer(next.difference(now), () {
       if (!mounted) return;
-      unawaited(widget.state.update());
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(widget.state.update());
       setState(() {});
       _arm();
     });

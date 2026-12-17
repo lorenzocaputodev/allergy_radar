@@ -9,7 +9,7 @@ class WidgetFix {
   const WidgetFix._({this.lat, this.lon, this.error});
 
   static const key = 'widget_fix';
-  static const maxAge = Duration(minutes: 2);
+  static const maxAge = Duration(minutes: 10);
 
   final double? lat;
   final double? lon;
@@ -20,7 +20,7 @@ class WidgetFix {
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
       final at = DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt());
-      if (now.difference(at).abs() > maxAge) return null;
+      if (now.difference(at).abs() > maxAge) return const WidgetFix._(error: 'late');
       final (lat, lon) = (j['lat'] as num?, j['lon'] as num?);
       if (lat != null && lon != null) return WidgetFix._(lat: lat.toDouble(), lon: lon.toDouble());
       return WidgetFix._(error: j['error'] as String? ?? 'none');
@@ -40,6 +40,7 @@ class WidgetFix {
     throw switch (error) {
       'off' => const LocationException('La localizzazione del telefono è spenta.'),
       'denied' => const LocationException('Permesso negato. Puoi sempre cercare una città.'),
+      'late' => const LocationException('Android ha rimandato l’aggiornamento: riprova.'),
       _ => const LocationException('Posizione non disponibile. Cerca una città.'),
     };
   }

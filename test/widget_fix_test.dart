@@ -12,8 +12,7 @@ void main() {
     expect(await fix!.locate(), (lat: 39.93, lon: 18.17));
   });
 
-  test('posizione di più di 2 minuti fa, assente o illeggibile: niente lettura', () {
-    expect(WidgetFix.parse('{"at":$ms,"lat":39.93,"lon":18.17}', now.add(const Duration(minutes: 3))), isNull);
+  test('posizione assente o illeggibile: niente lettura', () {
     expect(WidgetFix.parse(null, now), isNull);
     expect(WidgetFix.parse('{"lat":39.93}', now), isNull);
     expect(WidgetFix.parse('non json', now), isNull);
@@ -32,6 +31,15 @@ void main() {
     expect(await why('off'), 'La localizzazione del telefono è spenta.');
     expect(await why('denied'), 'Permesso negato. Puoi sempre cercare una città.');
     expect(await why('none'), 'Posizione non disponibile. Cerca una città.');
+  });
+
+  test('posizione letta più di 10 minuti prima del compito: lo dice invece di ignorarla', () async {
+    final late = WidgetFix.parse('{"at":$ms,"lat":39.93,"lon":18.17}', now.add(const Duration(minutes: 11)));
+    await expectLater(
+      late!.locate(),
+      throwsA(isA<LocationException>().having((e) => e.message, 'message', contains('rimandato'))),
+    );
+    expect(WidgetFix.parse('{"at":$ms,"lat":39.93,"lon":18.17}', now.add(const Duration(minutes: 9))), isNotNull);
   });
 
   test('la posizione del widget si usa una volta sola', () async {

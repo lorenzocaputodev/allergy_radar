@@ -637,7 +637,7 @@ void main() {
       },
     );
 
-    test('aggiornare a mano dopo uno spostamento: la previsione si scarica una volta, per il luogo nuovo', () async {
+    test('aggiornare a mano dopo uno spostamento: si vedono i dati del luogo nuovo', () async {
       final now = DateTime(2026, 11, 23, 14, 30);
       await withClock(Clock.fixed(now), () async {
         SharedPreferences.setMockInitialValues({'onboarded': true});
@@ -656,9 +656,40 @@ void main() {
         log.clear();
         await state.update(manual: true);
         expect(state.place.name, 'Altrove');
+        expect(state.snapshot!.place.cacheKey, state.place.cacheKey);
         final forecasts = log.where((u) => u.host == 'air-quality-api.open-meteo.com').toList();
-        expect(forecasts, hasLength(1));
-        expect(forecasts.single.queryParameters['latitude'], '40.60');
+        expect(forecasts.last.queryParameters['latitude'], '40.60');
+        final again = AppState(repository(now), await SharedPreferences.getInstance());
+        await again.load();
+        expect(again.place.name, 'Altrove');
+        expect(again.snapshot!.place.cacheKey, again.place.cacheKey, reason: 'in cache i dati del luogo nuovo');
+      });
+    });
+
+    test('aggiornare a mano: i dati arrivano senza aspettare la posizione', () async {
+      final now = DateTime(2026, 11, 23, 14, 30);
+      await withClock(Clock.fixed(now), () async {
+        SharedPreferences.setMockInitialValues({'onboarded': true});
+        final gate = Completer<void>();
+        var slow = false;
+        final state = AppState(
+          repository(now),
+          await SharedPreferences.getInstance(),
+          locate: ({bool ask = false}) async {
+            if (slow) await gate.future;
+            return (lat: 40.35, lon: 18.17);
+          },
+          describe: (la, lo, renamed) async => at('Qui', la),
+        );
+        await state.load();
+        await state.startFollowing(at('Qui', 40.35));
+        final before = state.snapshot;
+        slow = true;
+        final pull = state.update(manual: true);
+        await pumpEventQueue();
+        expect(identical(state.snapshot, before), isFalse, reason: 'previsione nuova mentre la posizione è in corso');
+        gate.complete();
+        await pull;
       });
     });
 
