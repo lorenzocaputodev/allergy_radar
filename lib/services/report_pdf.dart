@@ -314,14 +314,24 @@ class ReportPdf {
           pw.SizedBox(height: 10),
           small(
             'Intensità: il sintomo peggiore del giorno, da 0 a 3. Punteggio sintomi + farmaci (adattato dal CSMS '
-            'EAACI): intensità più farmaci del giorno, antistaminico o collirio 1, cortisone 2. Pollini: previsione '
-            'Open-Meteo (CAMS) o misura POLLnet-ISPRA del giorno; le stime non entrano nei confronti. '
+            'EAACI): intensità più farmaci del giorno, antistaminico o collirio 1, cortisone 2. Pollini del giorno: '
+            '${_sources(allergens)}; le stime non entrano nei confronti. '
             'I confronti sono correlazioni, non diagnosi.',
           ),
         ],
       ),
     );
     return doc.save();
+  }
+
+  static String _sources(List<Allergen> allergens) {
+    String names(DataKind k) => Fmt.list([for (final a in allergens.where((a) => a.diaryKind == k)) a.name]);
+    final forecast = names(DataKind.forecast);
+    final measured = names(DataKind.measured);
+    return [
+      if (forecast.isNotEmpty) 'previsione Open-Meteo (CAMS) per $forecast',
+      if (measured.isNotEmpty) 'misura POLLnet-ISPRA per $measured',
+    ].join(', ');
   }
 
   // --- Marchio ---

@@ -55,7 +55,12 @@ class _LogEntryScreenState extends State<LogEntryScreen> {
   Future<void> _save({bool noSymptoms = false}) async {
     final base = noSymptoms ? DiaryEntry(date: _entry.date, meds: _entry.meds) : _entry;
     final app = context.read<AppState>();
-    final place = _samePlace ? app.place.cacheKey : _entry.place;
+    final place = DiaryEntry.placeFor(
+      saved: _entry.place,
+      current: app.place.cacheKey,
+      today: _isToday,
+      withData: _samePlace,
+    );
     final e = base.copyWith(note: _note.text.trim(), pollen: _pollenNow(), place: place);
     await context.read<DiaryState>().save(e);
     if (mounted) Navigator.of(context).pop();
@@ -166,7 +171,7 @@ class _LogEntryScreenState extends State<LogEntryScreen> {
                           for (final (i, (a, l)) in pollenLine.indexed) ...[
                             if (i > 0) const TextSpan(text: ', '),
                             TextSpan(
-                              text: '${a.name}: ${l.label.toLowerCase()}',
+                              text: '${a.name}: ${l.label.toLowerCase()} (${a.diaryKind.label.toLowerCase()})',
                               style: TextStyle(fontWeight: FontWeight.w700, color: p.text(l)),
                             ),
                           ],

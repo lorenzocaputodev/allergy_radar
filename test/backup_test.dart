@@ -54,10 +54,13 @@ void main() {
     }
 
     await prefs.clear();
+    await prefs.setInt(AppState.kFollowFixAt, now.millisecondsSinceEpoch);
     await Backup.restore(prefs, json);
     final again = AppState(repository(now), prefs);
     await again.load();
     expect(again.followLocation, isTrue);
+    expect(again.followFixAt, isNull, reason: 'il luogo del backup non è la posizione letta da questo telefono');
+    expect(again.followOld, isTrue);
     expect(again.saved.first.name, 'Roma');
     expect(again.place.name, 'Lecce');
   });
@@ -106,7 +109,11 @@ void main() {
     expect(csv, startsWith('﻿'), reason: 'BOM per Excel');
     final lines = csv.substring(1).trim().split('\n');
     expect(lines.first, startsWith('data;naso (0-3);occhi (0-3);gola (0-3);respiro (0-3);intensità (0-3);'));
-    expect(lines.first, contains('nota;Parietaria;Graminacee;Olivo'), reason: 'prima gli allergeni seguiti');
+    expect(
+      lines.first,
+      contains('nota;Parietaria (misura);Graminacee (previsione);Olivo (previsione)'),
+      reason: 'prima gli allergeni seguiti',
+    );
     expect(lines[1], startsWith('2026-09-29;2;0;0;0;2;no;Cetirizina;;"finestre; aperte"'));
   });
 
@@ -158,5 +165,16 @@ void main() {
   test('CSV: un ritorno a capo nella nota resta nella cella', () {
     final csv = Backup.diaryCsv([DiaryEntry(date: DateTime(2026, 9, 29), note: 'prima\rdopo')]);
     expect(csv, contains('"prima\rdopo"'));
+  });
+
+  test('CSV: una nota che sembra una formula resta testo in Excel', () {
+    final csv = Backup.diaryCsv([
+      DiaryEntry(date: DateTime(2026, 9, 29), note: '=HYPERLINK("http://x";"clic")'),
+      DiaryEntry(date: DateTime(2026, 9, 30), note: '-2+3', meds: const ['@farmaco']),
+    ]);
+    expect(csv, contains('"\'=HYPERLINK(""http://x"";""clic"")"'));
+    expect(csv, contains("'-2+3"));
+    expect(csv, contains("'@farmaco"));
+    expect(csv, isNot(contains(';=')));
   });
 }

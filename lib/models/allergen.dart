@@ -57,6 +57,8 @@ class Allergen {
   String get plate => 'assets/images/plants/$id.webp';
 
   bool get hasForecast => openMeteoKeys.isNotEmpty;
+
+  DataKind get diaryKind => hasForecast ? DataKind.forecast : DataKind.measured;
 }
 
 abstract final class Allergens {
