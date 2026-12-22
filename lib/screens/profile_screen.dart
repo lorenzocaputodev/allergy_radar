@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -263,7 +264,7 @@ Future<void> _report(BuildContext context, Future<FileResult> Function() save, S
 Future<void> _exportPdf(BuildContext context) {
   final state = context.read<AppState>();
   final diary = context.read<DiaryState>();
-  final now = DateTime.now();
+  final now = clock.now();
   return _report(context, () async {
     final bytes = await ReportPdf.build(
       diary: diary,
@@ -279,7 +280,7 @@ Future<void> _exportPdf(BuildContext context) {
 Future<void> _exportCsv(BuildContext context) {
   final diary = context.read<DiaryState>();
   final followed = context.read<AppState>().followedAllergens;
-  final now = DateTime.now();
+  final now = clock.now();
   return _report(
     context,
     () => FileService.saveText(
@@ -293,7 +294,7 @@ Future<void> _exportCsv(BuildContext context) {
 
 Future<void> _exportBackup(BuildContext context) async {
   final prefs = await SharedPreferences.getInstance();
-  final now = DateTime.now();
+  final now = clock.now();
   if (!context.mounted) return;
   return _report(
     context,

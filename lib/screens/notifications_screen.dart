@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -114,7 +115,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         Padding(
                           padding: EdgeInsets.fromLTRB(4, i == 0 ? 4 : 16, 4, 8),
                           child: Text(
-                            _dayLabel(e.at, DateTime.now()).toUpperCase(),
+                            _dayLabel(e.at, clock.now()).toUpperCase(),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,

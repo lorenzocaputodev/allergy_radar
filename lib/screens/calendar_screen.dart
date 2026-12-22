@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -16,7 +17,7 @@ class CalendarScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final p = context.palette;
-    final month = DateTime.now().month;
+    final month = clock.now().month;
     final area = state.area;
     final mine = state.followedAllergens;
     final others = Allergens.all.where((a) => !state.followed.contains(a.id)).toList();

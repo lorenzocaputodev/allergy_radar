@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -27,7 +28,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = clock.now();
     _month = DateTime(now.year, now.month);
   }
 
@@ -39,7 +40,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
   Widget build(BuildContext context) {
     final diary = context.watch<DiaryState>();
     final p = context.palette;
-    final now = DateTime.now();
+    final now = clock.now();
     final today = DiaryEntry.day(now);
     final todayEntry = diary.entryFor(today);
     final isCurrentMonth = _month.year == now.year && _month.month == now.month;

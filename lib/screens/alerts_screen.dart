@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -48,7 +49,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
         children: [
           AlertSettingsEditor(
             value: state.alerts,
-            notes: _notes(state, diary, DateTime.now()),
+            notes: _notes(state, diary, clock.now()),
             onChanged: (a) async {
               if (a.anyEnabled && !state.alerts.anyEnabled && !await AlertsService.requestPermission()) {
                 if (context.mounted) {

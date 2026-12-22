@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -38,7 +39,7 @@ class _LogEntryScreenState extends State<LogEntryScreen> {
     super.dispose();
   }
 
-  bool get _isToday => DiaryEntry.day(widget.date) == DiaryEntry.day(DateTime.now());
+  bool get _isToday => DiaryEntry.day(widget.date) == DiaryEntry.day(clock.now());
 
   bool get _samePlace {
     final app = context.read<AppState>();

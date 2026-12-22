@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -22,7 +23,7 @@ class AllergenDetailScreen extends StatelessWidget {
     final p = context.palette;
     final s = state.snapshot?[allergenId];
     final a = Allergens.byId(allergenId)!;
-    final now = DateTime.now();
+    final now = clock.now();
     final t = a.thresholds;
     String r(double x) => Fmt.number(x);
 

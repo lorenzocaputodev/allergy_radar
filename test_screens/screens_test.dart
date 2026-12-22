@@ -510,21 +510,25 @@ void main() {
 
   for (final (name, tab) in [('oggi', 'Oggi'), ('diario', 'Diario'), ('calendario', 'Calendario')]) {
     testWidgets('readme $name', (tester) async {
-      await shot(
-        tester,
-        'readme_$name',
-        const HomeShell(),
-        s: await state(Place.lecce, lecceNow, diary: true),
-        before: () async {
-          await tester.tap(find.text(tab).last);
-          await tester.pumpAndSettle();
-        },
-      );
+      await withClock(Clock.fixed(lecceNow), () async {
+        await shot(
+          tester,
+          'readme_$name',
+          const HomeShell(),
+          s: await state(Place.lecce, lecceNow, diary: true),
+          before: () async {
+            await tester.tap(find.text(tab).last);
+            await tester.pumpAndSettle();
+          },
+        );
+      });
     });
   }
 
   testWidgets('readme andamento', (tester) async {
-    await shot(tester, 'readme_andamento', const TrendScreen(), s: await state(Place.lecce, lecceNow, diary: true));
+    await withClock(Clock.fixed(lecceNow), () async {
+      await shot(tester, 'readme_andamento', const TrendScreen(), s: await state(Place.lecce, lecceNow, diary: true));
+    });
   });
 
   testWidgets('readme banner', (tester) async {
@@ -577,7 +581,7 @@ void main() {
 }
 
 List<Map<String, dynamic>> _sampleDiary() {
-  final today = DiaryEntry.day(DateTime.now());
+  final today = DiaryEntry.day(clock.now());
   final out = <Map<String, dynamic>>[];
   for (var i = 1; i < 30; i++) {
     if (i % 9 == 0) continue;
@@ -607,7 +611,7 @@ List<Map<String, dynamic>> _sampleDiary() {
 }
 
 List<Map<String, dynamic>> _yearDiary() {
-  final today = DiaryEntry.day(DateTime.now());
+  final today = DiaryEntry.day(clock.now());
   return [
     for (var i = 1; i < 365; i++)
       if (i % 5 != 0)

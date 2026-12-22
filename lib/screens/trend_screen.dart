@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -32,7 +33,7 @@ class _TrendScreenState extends State<TrendScreen> {
     final diary = context.watch<DiaryState>();
     final app = context.watch<AppState>();
     final choices = app.followedAllergens.isEmpty ? Allergens.all : app.followedAllergens;
-    final now = DateTime.now();
+    final now = clock.now();
     final a = Allergens.byId(_allergenId ?? '') ?? _mostTelling(diary, app, choices, now) ?? choices.first;
     final insight = diary.insight(a, now, threshold: app.thresholdOf(a), days: _period);
     final logged = diary.withLevel(a, now, _period).length;
