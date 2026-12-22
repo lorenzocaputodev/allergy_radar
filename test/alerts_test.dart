@@ -234,4 +234,104 @@ void main() {
     expect(kinds, [AlertKind.diary]);
     expect(schedule(DateTime(2026, 5, 10, 6)).map((m) => m.kind), contains(AlertKind.briefing));
   });
+
+  group('avvisi già programmati', () {
+    AlertMessage at(int hour, [AlertKind kind = AlertKind.briefing]) =>
+        AlertMessage(kind, day.add(Duration(hours: hour)), 'Avviso delle $hour', 'Testo');
+    DateTime time(int hour, [int minute = 0]) => day.add(Duration(hours: hour, minutes: minute));
+    final stored = [at(8), at(21, AlertKind.diary)];
+    const both = {AlertKind.briefing, AlertKind.diary};
+    const settings = AlertSettings(briefing: true, tomorrow: true, diary: true);
+
+    AlertPlan reconcile({
+      required DateTime now,
+      List<AlertMessage> planned = const [],
+      List<AlertMessage>? log,
+      Set<AlertKind> unfired = both,
+      AlertSettings settings = settings,
+      bool enabled = true,
+      bool hasData = true,
+      bool diaryDone = false,
+    }) => planner.reconcile(
+      planned: planned,
+      stored: log ?? stored,
+      unfired: unfired,
+      now: now,
+      settings: settings,
+      enabled: enabled,
+      hasData: hasData,
+      diaryDoneToday: diaryDone,
+    );
+    Iterable<String> titles(List<AlertMessage> list) => list.map((m) => m.title);
+
+    test('arrivato solo se Android l’ha già mostrato', () {
+      final s = AlertPlanner.split(stored, unfired: {AlertKind.diary}, now: time(9));
+      expect(titles(s.arrived), ['Avviso delle 8']);
+      expect(s.late, isEmpty);
+    });
+
+    test('i futuri non sono né arrivati né in ritardo', () {
+      final s = AlertPlanner.split(stored, unfired: const {}, now: time(7));
+      expect(s.arrived, isEmpty);
+      expect(s.late, isEmpty);
+    });
+
+    test('in ritardo da meno di un’ora: resta in attesa e non si riprogramma', () {
+      final p = reconcile(now: time(8, 20), planned: [at(32), at(21, AlertKind.diary)]);
+      expect(titles(p.waiting), ['Avviso delle 8']);
+      expect(titles(p.schedule), ['Avviso delle 21']);
+      expect(p.cancel, isEmpty);
+      expect(p.arrived, isEmpty);
+    });
+
+    test('in ritardo da più di un’ora: si riprogramma', () {
+      final p = reconcile(now: time(9, 30), planned: [at(32), at(21, AlertKind.diary)]);
+      expect(p.waiting, isEmpty);
+      expect(titles(p.schedule), ['Avviso delle 32', 'Avviso delle 21']);
+      expect(p.arrived, isEmpty);
+    });
+
+    test('in ritardo ma spento dalle impostazioni: si cancella', () {
+      final p = reconcile(now: time(8, 20), settings: const AlertSettings(briefing: false, diary: true));
+      expect(p.waiting, isEmpty);
+      expect(p.cancel, contains(AlertKind.briefing));
+    });
+
+    test('promemoria in ritardo con il diario già compilato: passa a domani', () {
+      final p = reconcile(
+        now: time(21, 10),
+        unfired: {AlertKind.diary},
+        diaryDone: true,
+        planned: [at(45, AlertKind.diary)],
+      );
+      expect(p.waiting, isEmpty);
+      expect(titles(p.schedule), ['Avviso delle 45']);
+      expect(titles(p.arrived), ['Avviso delle 8']);
+    });
+
+    test('senza dati: gli avvisi già programmati restano come sono', () {
+      final p = reconcile(now: time(7), hasData: false, planned: [at(21, AlertKind.diary)]);
+      expect(titles(p.waiting), ['Avviso delle 8']);
+      expect(titles(p.schedule), ['Avviso delle 21']);
+      expect(p.cancel, isEmpty);
+    });
+
+    test('notifiche negate: niente da programmare, si cancella tutto', () {
+      final p = reconcile(now: time(7), enabled: false, planned: stored);
+      expect(p.schedule, isEmpty);
+      expect(p.waiting, isEmpty);
+      expect(p.cancel, both);
+    });
+
+    test('un avviso che non serve più si cancella', () {
+      final p = reconcile(
+        now: time(12),
+        log: [at(20, AlertKind.tomorrow)],
+        unfired: {AlertKind.tomorrow},
+        planned: [at(32)],
+      );
+      expect(p.cancel, {AlertKind.tomorrow});
+      expect(titles(p.schedule), ['Avviso delle 32']);
+    });
+  });
 }

@@ -168,7 +168,8 @@ class AlertsService {
     if (!_ready || !app.onboarded) return;
     final now = DateTime.now();
     final diaryDone = diary.entryFor(DiaryEntry.day(now)) != null;
-    final planned = const AlertPlanner().schedule(
+    const planner = AlertPlanner();
+    final planned = planner.schedule(
       now: now,
       settings: app.alerts,
       placeName: app.place.name,
@@ -181,34 +182,22 @@ class AlertsService {
       weather: app.snapshot?.weather,
     );
     try {
-      final on = await enabled();
-      final keep = {
-        if (on && !app.hasData)
-          for (final k in [AlertKind.briefing, AlertKind.tomorrow])
-            if (app.alerts.isOn(k)) k,
-      };
-      final unfired = await _unfired();
-      final stored = await AlertLog.pending(prefs);
-      final kept = [
-        for (final m in stored)
-          if (keep.contains(m.kind) && unfired.contains(m.kind) && m.at.isAfter(now)) m,
-      ];
-      final split = AlertLog.split(
-        stored,
-        unfired: unfired,
+      final plan = planner.reconcile(
+        planned: planned,
+        stored: await AlertLog.pending(prefs),
+        unfired: await _unfired(),
         now: now,
-        wanted: (k) => on && app.alerts.isOn(k) && !(k == AlertKind.diary && diaryDone),
+        settings: app.alerts,
+        enabled: await enabled(),
+        hasData: app.hasData,
+        diaryDoneToday: diaryDone,
       );
-      final waiting = {...keep, for (final m in split.late) m.kind};
-      final messages = on ? planned.where((m) => !waiting.contains(m.kind)).toList() : <AlertMessage>[];
       final mode = await exact() ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle;
-      for (final k in AlertKind.values) {
-        if (!waiting.contains(k) && unfired.contains(k) && !messages.any((m) => m.kind == k)) {
-          await _plugin.cancel(_id(k));
-        }
+      for (final k in plan.cancel) {
+        await _plugin.cancel(_id(k));
       }
       final scheduled = <AlertMessage>[];
-      for (final m in messages) {
+      for (final m in plan.schedule) {
         try {
           final soon = DateTime.now().add(const Duration(seconds: 5));
           await _plugin.zonedSchedule(
@@ -230,7 +219,7 @@ class AlertsService {
           }
         }
       }
-      await AlertLog.update(prefs, pending: [...kept, ...split.late, ...scheduled], arrived: split.arrived);
+      await AlertLog.update(prefs, pending: [...plan.waiting, ...scheduled], arrived: plan.arrived);
     } on Object catch (e) {
       debugPrint('Avvisi non programmati: $e');
     }
@@ -242,7 +231,7 @@ class AlertsService {
     if (!await init()) return prefs;
     try {
       final stored = await AlertLog.pending(prefs);
-      final split = AlertLog.split(stored, unfired: await _unfired(), now: DateTime.now(), wanted: (_) => true);
+      final split = AlertPlanner.split(stored, unfired: await _unfired(), now: DateTime.now());
       if (split.arrived.isNotEmpty) {
         await AlertLog.update(
           prefs,

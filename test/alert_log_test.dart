@@ -7,40 +7,6 @@ void main() {
   final day = DateTime(2026, 10, 1);
   AlertMessage at(int hour, [AlertKind kind = AlertKind.briefing]) =>
       AlertMessage(kind, day.add(Duration(hours: hour)), 'Avviso delle $hour', 'Testo');
-  DateTime time(int hour, [int minute = 0]) => day.add(Duration(hours: hour, minutes: minute));
-
-  group('split', () {
-    final stored = [at(8), at(21, AlertKind.diary)];
-    bool all(AlertKind _) => true;
-
-    test('arrivato solo se Android l’ha già mostrato', () {
-      final s = AlertLog.split(stored, unfired: {AlertKind.diary}, now: time(9), wanted: all);
-      expect(s.arrived.map((m) => m.title), ['Avviso delle 8']);
-      expect(s.late, isEmpty);
-    });
-
-    test('in ritardo resta in attesa se ancora voluto e da meno di un’ora', () {
-      final s = AlertLog.split(stored, unfired: {AlertKind.briefing, AlertKind.diary}, now: time(8, 20), wanted: all);
-      expect(s.arrived, isEmpty);
-      expect(s.late.single.kind, AlertKind.briefing);
-    });
-
-    test('in ritardo ma non più voluto o troppo vecchio: né arrivato né in attesa', () {
-      final unfired = {AlertKind.briefing, AlertKind.diary};
-      final off = AlertLog.split(stored, unfired: unfired, now: time(8, 20), wanted: (k) => k != AlertKind.briefing);
-      expect(off.late, isEmpty);
-      expect(off.arrived, isEmpty);
-      final old = AlertLog.split(stored, unfired: unfired, now: time(9, 30), wanted: all);
-      expect(old.late, isEmpty);
-      expect(old.arrived, isEmpty);
-    });
-
-    test('i futuri non sono né arrivati né in ritardo', () {
-      final s = AlertLog.split(stored, unfired: const {}, now: time(7), wanted: all);
-      expect(s.arrived, isEmpty);
-      expect(s.late, isEmpty);
-    });
-  });
 
   test('registro: al massimo ${AlertLog.max} voci, dal più recente, senza doppioni', () async {
     SharedPreferences.setMockInitialValues({});

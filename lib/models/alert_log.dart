@@ -4,18 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/alert_planner.dart';
 
-class AlertSplit {
-  const AlertSplit({required this.arrived, required this.late});
-
-  final List<AlertMessage> arrived;
-  final List<AlertMessage> late;
-}
-
 abstract final class AlertLog {
   static const key = 'alerts_log';
   static const pendingKey = 'alerts_pending';
   static const max = 30;
-  static const lateBy = Duration(hours: 1);
 
   static List<AlertMessage> read(SharedPreferences prefs) => _merge([..._decode(prefs.getString(key))]);
 
@@ -23,23 +15,6 @@ abstract final class AlertLog {
     await prefs.reload();
     return _decode(prefs.getString(pendingKey));
   }
-
-  // --- Avvisi arrivati e in ritardo ---
-  static AlertSplit split(
-    List<AlertMessage> stored, {
-    required Set<AlertKind> unfired,
-    required DateTime now,
-    required bool Function(AlertKind) wanted,
-  }) => AlertSplit(
-    arrived: [
-      for (final m in stored)
-        if (!m.at.isAfter(now) && !unfired.contains(m.kind)) m,
-    ],
-    late: [
-      for (final m in stored)
-        if (!m.at.isAfter(now) && unfired.contains(m.kind) && now.difference(m.at) < lateBy && wanted(m.kind)) m,
-    ],
-  );
 
   static Future<void> update(
     SharedPreferences prefs, {

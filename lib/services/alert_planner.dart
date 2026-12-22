@@ -18,8 +18,26 @@ class AlertMessage {
   final String body;
 }
 
+class AlertSplit {
+  const AlertSplit({required this.arrived, required this.late});
+
+  final List<AlertMessage> arrived;
+  final List<AlertMessage> late;
+}
+
+class AlertPlan {
+  const AlertPlan({required this.schedule, required this.cancel, required this.waiting, required this.arrived});
+
+  final List<AlertMessage> schedule;
+  final Set<AlertKind> cancel;
+  final List<AlertMessage> waiting;
+  final List<AlertMessage> arrived;
+}
+
 class AlertPlanner {
   const AlertPlanner();
+
+  static const lateBy = Duration(hours: 1);
 
   static DateTime nextAt(DateTime now, int minutes) {
     final at = DateTime(now.year, now.month, now.day, minutes ~/ 60, minutes % 60);
@@ -124,6 +142,66 @@ class AlertPlanner {
       );
     }
     return out;
+  }
+
+  // --- Avvisi arrivati, in ritardo e in attesa ---
+  static AlertSplit split(
+    List<AlertMessage> stored, {
+    required Set<AlertKind> unfired,
+    required DateTime now,
+    bool Function(AlertKind)? wanted,
+  }) => AlertSplit(
+    arrived: [
+      for (final m in stored)
+        if (!m.at.isAfter(now) && !unfired.contains(m.kind)) m,
+    ],
+    late: [
+      for (final m in stored)
+        if (!m.at.isAfter(now) &&
+            unfired.contains(m.kind) &&
+            now.difference(m.at) < lateBy &&
+            (wanted?.call(m.kind) ?? true))
+          m,
+    ],
+  );
+
+  AlertPlan reconcile({
+    required List<AlertMessage> planned,
+    required List<AlertMessage> stored,
+    required Set<AlertKind> unfired,
+    required DateTime now,
+    required AlertSettings settings,
+    required bool enabled,
+    required bool hasData,
+    required bool diaryDoneToday,
+  }) {
+    final held = {
+      if (enabled && !hasData)
+        for (final k in [AlertKind.briefing, AlertKind.tomorrow])
+          if (settings.isOn(k)) k,
+    };
+    final past = split(
+      stored,
+      unfired: unfired,
+      now: now,
+      wanted: (k) => enabled && settings.isOn(k) && !(k == AlertKind.diary && diaryDoneToday),
+    );
+    final untouched = {...held, for (final m in past.late) m.kind};
+    final messages = [
+      if (enabled)
+        for (final m in planned)
+          if (!untouched.contains(m.kind)) m,
+    ];
+    return AlertPlan(
+      schedule: messages,
+      cancel: unfired.difference({...untouched, for (final m in messages) m.kind}),
+      waiting: [
+        for (final m in stored)
+          if (held.contains(m.kind) && unfired.contains(m.kind) && m.at.isAfter(now)) m,
+        ...past.late,
+      ],
+      arrived: past.arrived,
+    );
   }
 
   static String _named(AllergenStatus s, Level level, DateTime now) {
