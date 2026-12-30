@@ -81,7 +81,7 @@ Prerequisiti, con le versioni su cui la build è verificata:
 
 - Flutter **3.47.5** stable (Dart 3.13.4)
 - Android SDK con platform **android-36**, build-tools 36.0.0 e NDK 28.2.13676358
-- **JDK 21** — Gradle 8.14.5 non supporta JDK 25, quindi va agganciato con
+- **JDK 21**: Gradle 8.14.5 non supporta JDK 25, quindi va agganciato con
   `flutter config --jdk-dir "<percorso del JDK 21>"`
 - Visual Studio Code
 - Solo per la versione Windows: Visual Studio Build Tools con i componenti C++ e **C++ ATL**
